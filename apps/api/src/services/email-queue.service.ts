@@ -113,7 +113,11 @@ export async function enqueueEmail(input: QueueInput, now = new Date()): Promise
    * Not awaited, because the caller's request must not wait on the provider, and a
    * failure here has already been written down and will be retried by the scheduler.
    */
-  if (env.NODE_ENV === 'development' && env.EMAIL_PROVIDER === 'console') {
+  // Drain immediately outside tests so transactional mail (sign-up verification,
+  // password resets) sends right away even when EMAIL_QUEUE_INTERVAL_SECONDS is
+  // set high (e.g. 2h to let Neon scale to zero). Under test, rows stay pending
+  // so retry-schedule suites can assert on fixtures before draining.
+  if (env.NODE_ENV !== 'test') {
     void drainEmailQueue(5).catch(() => undefined);
   }
 }

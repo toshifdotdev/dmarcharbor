@@ -6,7 +6,7 @@ import { recordJobFailure, recordJobSuccess } from './heartbeat.js';
 let timer: NodeJS.Timeout | undefined;
 let running = false;
 
-export const webhookIntervalSeconds = 30;
+export const webhookIntervalSeconds = env.WEBHOOK_DELIVERY_INTERVAL_SECONDS;
 
 export async function runWebhookDeliveryOnce(): Promise<{ delivered: number; retry: number; failed: number }> {
   if (running) {

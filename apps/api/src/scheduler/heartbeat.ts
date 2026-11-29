@@ -1,3 +1,5 @@
+import { env } from '../config/env.js';
+
 /**
  * When each scheduled job last did something useful.
  *
@@ -47,26 +49,27 @@ const processStartedAt = Date.now();
  * is not an outage. Alerting on a job being fifteen minutes late when its interval is
  * fifteen minutes would page someone for nothing.
  */
+const alertTickMs = env.ALERT_EVALUATION_INTERVAL_MINUTES * 60 * 1000;
+
 const staleness: Record<string, number> = {
-  'alert-evaluation': 45 * 60 * 1000,
-  'domain-reverify': 6 * 60 * 60 * 1000,
-  'webhook-delivery': 30 * 60 * 1000,
-  'inbox-poll': 12 * 60 * 60 * 1000,
-  'retention-sweep': 25 * 60 * 60 * 1000,
-  'email-queue': 30 * 60 * 1000,
+  'alert-evaluation': Math.max(45 * 60 * 1000, alertTickMs * 3),
+  'domain-reverify': Math.max(6 * 60 * 60 * 1000, alertTickMs * 3),
+  'webhook-delivery': Math.max(30 * 60 * 1000, env.WEBHOOK_DELIVERY_INTERVAL_SECONDS * 1000 * 3),
+  'inbox-poll': Math.max(12 * 60 * 60 * 1000, env.REPORT_INBOX_POLL_INTERVAL_MINUTES * 60 * 1000 * 3),
+  'retention-sweep': Math.max(25 * 60 * 60 * 1000, env.RETENTION_SWEEP_INTERVAL_SECONDS * 1000 * 3),
+  'email-queue': Math.max(30 * 60 * 1000, env.EMAIL_QUEUE_INTERVAL_SECONDS * 1000 * 3),
   // Runs every six hours and only inside a renewal window, so a day of silence
   // still means it had several chances.
   'billing-quantity-sync': 24 * 60 * 60 * 1000,
   // Hourly; a renewal is scheduled three days ahead, so six hours of silence
   // is worth a look long before any charge is late.
-  'billing-recurring-renewals': 6 * 60 * 60 * 1000,
-  // The tick is ten minutes; two hours allows several missed ticks before a
-  // monitor that has stopped working reads as stale.
-  'dns-monitor': 2 * 60 * 60 * 1000,
-  // Due daily but leased hourly, so three hours still allows several chances.
-  'monthly-reports': 3 * 60 * 60 * 1000,
-  // Runs every fifteen minutes; two hours tolerates a few skipped leases.
-  'sender-intel': 2 * 60 * 60 * 1000,
+  'billing-recurring-renewals': Math.max(6 * 60 * 60 * 1000, alertTickMs * 3),
+  // Scales with DNS_MONITOR_TICK_MINUTES so longer idle ticks are not flagged stale.
+  'dns-monitor': Math.max(2 * 60 * 60 * 1000, env.DNS_MONITOR_TICK_MINUTES * 60 * 1000 * 3),
+  // Due daily but leased hourly, so three hours (or 3x alert tick) allows several chances.
+  'monthly-reports': Math.max(3 * 60 * 60 * 1000, alertTickMs * 3),
+  // Runs inside the alert tick; tolerate several missed ticks.
+  'sender-intel': Math.max(2 * 60 * 60 * 1000, alertTickMs * 3),
 };
 
 function entry(name: string): JobHeartbeat {

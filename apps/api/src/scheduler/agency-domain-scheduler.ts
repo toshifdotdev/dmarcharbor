@@ -7,7 +7,7 @@ import { recheckVerifiedCustomDomains } from '../services/branding.service.js';
 let timer: NodeJS.Timeout | undefined;
 let running = false;
 
-const CHECK_EVERY_MS = 15 * 60 * 1000;
+const CHECK_EVERY_MS = env.AGENCY_DOMAIN_CHECK_INTERVAL_MINUTES * 60 * 1000;
 
 /**
  * Two passes over agency custom domains.
@@ -66,7 +66,9 @@ export function startAgencyDomainScheduler(): void {
   }, CHECK_EVERY_MS);
   timer.unref?.();
 
-  console.info(`[agency-domain] check started, every 15 minutes (${agencyDomainMode()})`);
+  console.info(
+    `[agency-domain] check started, every ${env.AGENCY_DOMAIN_CHECK_INTERVAL_MINUTES} minutes (${agencyDomainMode()})`,
+  );
 }
 
 export function stopAgencyDomainScheduler(): void {

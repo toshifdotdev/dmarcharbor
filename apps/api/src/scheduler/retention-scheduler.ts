@@ -15,7 +15,7 @@ let running = false;
  * seven day export window is an hour, which is well inside any retention claim the
  * service makes.
  */
-export const retentionIntervalSeconds = 3600;
+export const retentionIntervalSeconds = env.RETENTION_SWEEP_INTERVAL_SECONDS;
 
 const empty: RetentionSweep = {
   exportJobs: 0,

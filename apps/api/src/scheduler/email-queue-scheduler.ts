@@ -12,7 +12,7 @@ let timer: NodeJS.Timeout | undefined;
  * getting one at all. Thirty seconds is well inside any provider retry tolerance and
  * the pass is a single indexed read when there is nothing to do.
  */
-export const emailQueueIntervalSeconds = 30;
+export const emailQueueIntervalSeconds = env.EMAIL_QUEUE_INTERVAL_SECONDS;
 
 /**
  * One pass, wrapped with the heartbeat.
