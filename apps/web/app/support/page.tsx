@@ -11,10 +11,9 @@ import { CopyButton } from "@/components/ui/copy";
 /**
  * /support — how to reach a person. Public, loads signed out.
  *
- * Both contact routes are here because Paddle requires an email AND a phone
- * number on a support page. The phone number is the business's to supply: an
- * invented contact detail is a worse defect than a visible gap, so it is shown
- * as pending in place.
+ * Both contact routes are here: an email and a phone number. Both come from
+ * lib/legal-docs.ts (SUPPORT_EMAIL, SUPPORT_PHONE_PLACEHOLDER), the values the
+ * business supplied, so this page and the legal documents show the same ones.
  *
  * Built for the person writing in at the worst moment: the address is
  * copyable, and "Write to support" opens an email already laid out with the

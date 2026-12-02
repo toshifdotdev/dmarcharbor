@@ -87,10 +87,20 @@ interface MeResponse {
  */
 async function call<T>(path: string, init?: RequestInit): Promise<OpsResult<T>> {
   try {
-    const res = await apiFetch(path, init);
+    // A JSON body says so: without the header the API's JSON parser leaves the
+    // body unread and answers 400, which is how saving preferences never stored
+    // anything while the form said "Saved."
+    const headers = init?.body ? { "content-type": "application/json", ...(init.headers ?? {}) } : init?.headers;
+    const res = await apiFetch(path, { ...init, headers, credentials: init?.credentials ?? "include" });
     if (res.status === 204) return { ok: true, data: undefined as T };
     const text = await res.text();
-    return { ok: true, data: (text ? JSON.parse(text) : null) as T };
+    const body = text ? (JSON.parse(text) as unknown) : null;
+    // A refusal is a refusal, never data: the API's own message and code are kept.
+    if (!res.ok) {
+      const err = (body as { error?: { message?: string; code?: string } } | null)?.error;
+      return { ok: false, status: res.status, error: { ...(err ?? {}), message: err?.message ?? `The request was refused (${res.status}).` } };
+    }
+    return { ok: true, data: body as T };
   } catch (error) {
     return {
       ok: false,

@@ -15,9 +15,12 @@
  * "Needs DNS work", which leaves only the domains whose ownership record is
  * not live yet: the morning's to-do list.
  *
- * Beside it, the two forms that build the book (client-forms.tsx). "Add
- * domains" on a client row points the domain form at that client and puts the
- * cursor in it.
+ * Beside it from lg, the two forms that build the book (client-forms.tsx).
+ * Below lg they would come after the whole book, so the same components open
+ * in a dialog from the header, a client row, or an arrival at #add-client or
+ * #add-domains. "Add domains" on a client row points the domain form at that
+ * client and puts the cursor in it. Only owner and admin, who may create
+ * (`canCreate`), are offered any of this.
  *
  * Deleting a client is rare and takes evidence with it, so it is a dialog that
  * names the domains going, asks for the client's name typed out when there are
@@ -54,11 +57,12 @@ import { limitReached } from "@/lib/entitlements";
 import { summariseDeletion } from "@/lib/deletion-words";
 import { domainHref, onboardingHref } from "@/lib/route-hrefs";
 import type { DomainStatus } from "@/lib/types";
-import { Button, ButtonLink } from "@/components/ui/button";
+import { Button, ButtonLink, buttonClass } from "@/components/ui/button";
 import { CopyButton, DnsRecord } from "@/components/ui/copy";
 import { Dialog } from "@/components/ui/dialog";
 import { Field, Input, SearchInput, Segmented } from "@/components/ui/field";
-import { External, Plus } from "@/components/ui/icons";
+import { ChevronDown, External, Plus } from "@/components/ui/icons";
+import { MenuContent, MenuItem, MenuRoot, MenuTrigger } from "@/components/ui/menu";
 import { Notice } from "@/components/ui/notice";
 import { Nil } from "@/components/ui/table";
 import { AddClient, AddDomains } from "./client-forms";
@@ -110,15 +114,75 @@ function clientLine(id: string): string {
   return CLIENT_LINES[h % CLIENT_LINES.length]!;
 }
 
+/** Which of the two forms beside the book a jump opens, and the hash for each. */
+export type ClientForm = "client" | "domains";
+const FORM_HASH: Record<ClientForm, string> = { client: "#add-client", domains: "#add-domains" };
+const FORM_EVENT = "harbor:client-form";
+
+/** From lg the forms sit beside the book; below it they stack after it. */
+const WIDE_QUERY = "(min-width: 64rem)";
+const wide = () => window.matchMedia(WIDE_QUERY).matches;
+
+/**
+ * A header action that brings one of the book's forms into view and puts the
+ * cursor in it: the page header is above the filter and the list, so on a
+ * phone, where the forms come after the whole book, the action is still the
+ * first thing under the title. A plain fragment link underneath, so a new tab
+ * or another page (`/clients#add-domains`) lands on the same form.
+ */
+export function ClientFormJump({
+  form,
+  variant = "secondary",
+  children,
+  testId,
+}: {
+  form: ClientForm;
+  variant?: "primary" | "secondary";
+  children: React.ReactNode;
+  testId?: string;
+}) {
+  return (
+    <a
+      href={FORM_HASH[form]}
+      data-testid={testId}
+      className={buttonClass(variant, "sm")}
+      onClick={(event) => {
+        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        window.history.replaceState(window.history.state, "", FORM_HASH[form]);
+        window.dispatchEvent(new CustomEvent<ClientForm>(FORM_EVENT, { detail: form }));
+      }}
+    >
+      {/* The same inner span as ButtonLink, so the icon sits beside the words. */}
+      <span className="inline-flex items-center gap-[inherit]">{children}</span>
+    </a>
+  );
+}
+
 export function ClientBook({
   organizationId,
   clients,
   limits,
   productName = "this service",
   deletedDomain = null,
+  canCreate = true,
+  canManage = true,
 }: {
   organizationId: string;
   clients: ClientView[];
+  /**
+   * Whether this person may rename, delete and move (`client:update`,
+   * `client:delete`) and import a provider switch (`domain:create`): owner and
+   * admin. False hides those row actions; the API refuses them either way.
+   */
+  canManage?: boolean;
+  /**
+   * Whether this person may create clients and domains (`client:create` and
+   * `domain:create`: owner and admin). False hides both forms, the dialog, the
+   * per-client Add domains links and the hash entry points; the API refuses a
+   * create from any other role either way.
+   */
+  canCreate?: boolean;
   limits: {
     plan: string;
     maxClients: number;
@@ -149,6 +213,14 @@ export function ClientBook({
   );
   const domainInput = useRef<HTMLInputElement | null>(null);
   const formsRef = useRef<HTMLDivElement | null>(null);
+  // Below lg the forms would sit after the whole book, so they open in a
+  // dialog instead; `null` while closed.
+  const [dialog, setDialog] = useState<ClientForm | null>(null);
+  // A client added in the dialog, said so above the domain form it moves to.
+  const [addedInDialog, setAddedInDialog] = useState<string | null>(null);
+  // An analyst or viewer who arrived at #add-client or #add-domains.
+  const [refusedHash, setRefusedHash] = useState(false);
+  const arrivalRead = useRef(false);
 
   const choices = useMemo(() => {
     const list = clients.map((c) => ({ id: c.id, name: c.name }));
@@ -181,10 +253,96 @@ export function ClientBook({
 
   function addDomainsTo(id: string) {
     setTarget(id);
+    if (!wide()) {
+      setAddedInDialog(null);
+      setDialog("domains");
+      return;
+    }
     formsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
     // After the scroll starts, so the focus does not jump the page twice.
     setTimeout(() => domainInput.current?.focus({ preventScroll: true }), 250);
   }
+
+  // The dialog's first field takes the cursor once it is shown. showModal()
+  // puts focus on the first control, the Close button; a person who asked for
+  // the form wants to type in it. A form the plan or an empty book replaces
+  // with a notice keeps focus on Close.
+  useEffect(() => {
+    if (!dialog) return;
+    const frame = requestAnimationFrame(() => {
+      const box = document.querySelector<HTMLElement>('dialog[open][data-testid="client-form-dialog"]');
+      const field =
+        dialog === "client"
+          ? box?.querySelector<HTMLElement>('[data-testid="client-name"]')
+          : (box?.querySelector<HTMLElement>('[data-testid="domain-name"]') ??
+            box?.querySelector<HTMLElement>('[data-testid="bulk-domain-input"]'));
+      field?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [dialog]);
+
+  // The header's Add client and Add domain, and an arrival at #add-client or
+  // #add-domains. From lg: bring that inline form into view (it is already in
+  // view beside the book) and put the cursor in its first field. Below lg:
+  // open it in the dialog. A role that cannot create gets neither, only a
+  // line saying who can. Domains need a client, so asking for the domain form
+  // with no client yet opens the client form.
+  useEffect(() => {
+    function open(asked: ClientForm) {
+      if (!canCreate) {
+        setRefusedHash(true);
+        return;
+      }
+      const form: ClientForm = asked === "domains" && clients.length === 0 ? "client" : asked;
+      if (!wide()) {
+        setAddedInDialog(null);
+        setDialog(form);
+        return;
+      }
+      const root = formsRef.current;
+      const section = root?.querySelector<HTMLElement>(`[data-client-form="${form}"]`);
+      if (!root || !section) return;
+      const r = section.getBoundingClientRect();
+      const header = document.querySelector("header.sticky")?.getBoundingClientRect().bottom ?? 0;
+      if (r.top < header || r.top > window.innerHeight - 120) {
+        section.scrollIntoView({ block: "start" });
+      }
+      const field =
+        form === "client"
+          ? section.querySelector<HTMLElement>('[data-testid="client-name"]')
+          : (domainInput.current ?? section.querySelector<HTMLElement>("input, textarea, select"));
+      field?.focus({ preventScroll: true });
+    }
+    const onJump = (event: Event) => open((event as CustomEvent<ClientForm>).detail);
+    const fromHash = () => {
+      if (window.location.hash === FORM_HASH.client) open("client");
+      else if (window.location.hash === FORM_HASH.domains) open("domains");
+    };
+    // The arrival hash is read once. The effect runs again when a create
+    // refreshes the book (clients.length), and must not reopen a form then.
+    if (!arrivalRead.current) {
+      arrivalRead.current = true;
+      fromHash();
+    }
+    window.addEventListener(FORM_EVENT, onJump);
+    window.addEventListener("hashchange", fromHash);
+    return () => {
+      window.removeEventListener(FORM_EVENT, onJump);
+      window.removeEventListener("hashchange", fromHash);
+    };
+    // Read once per arrival; the role and the book's emptiness are fixed for
+    // the life of the page (a create refreshes it).
+  }, [canCreate, clients.length]);
+
+  const clientLimitLine = limits
+    ? `The ${limits.plan} plan allows ${limits.maxClients} client${limits.maxClients === 1 ? "" : "s"}, and ${
+        limits.clientsUsed !== undefined ? "your workspaces have" : "this workspace has"
+      } ${clientsUsed}. Delete one you no longer look after, or move to a plan with more.`
+    : null;
+  const domainLimitLine =
+    domainsAtLimit && limits && domainsUsed !== null
+      ? `The ${limits.plan} plan allows ${limits.maxActiveDomains} active domain${limits.maxActiveDomains === 1 ? "" : "s"}, and your workspaces have ${domainsUsed}.`
+      : null;
 
   return (
     <div className="grid gap-x-12 gap-y-10 lg:grid-cols-[minmax(0,1fr)_320px]">
@@ -207,6 +365,12 @@ export function ClientBook({
           </p>
         ) : null}
 
+        {refusedHash ? (
+          <Notice tone="info" title="Adding clients and domains needs an owner or admin" role="status" testId="create-refused">
+            Your role in this workspace can see the client book but not add to it. An owner or admin can add clients and
+            domains, or change your role.
+          </Notice>
+        ) : null}
         {removed ? (
           <Notice tone="ok" title="Client deleted" action={<Button size="sm" variant="ghost" onClick={() => setRemoved(null)}>Dismiss</Button>}>
             {removed}
@@ -231,8 +395,9 @@ export function ClientBook({
           <section role="status" data-testid="state-empty" className="flex flex-col gap-3 border-t border-rule pt-6">
             <h2 className="text-h3 font-bold text-fg">No clients yet</h2>
             <p className="max-w-[60ch] text-body text-fg-2">
-              A client is a company whose mail domains you look after. Add the first one with the form beside this, then
-              its domains: each one gets two records to publish, and the Portfolio fills in as reports arrive.
+              {canCreate
+                ? "A client is a company whose mail domains you look after. Start with Add client, then add its domains: each one gets two records to publish, and the Portfolio fills in as reports arrive."
+                : "A client is a company whose mail domains you look after. An owner or admin of this workspace adds them, and they appear here with their domains."}
             </p>
           </section>
         ) : (
@@ -262,10 +427,15 @@ export function ClientBook({
               ) : null}
             </div>
 
-            <div className="relative overflow-x-auto">
-              <table className="w-full min-w-[780px] border-collapse text-left text-ui">
+            {/* A container, so the book follows the width it is given rather
+                than the window's (the sidebar and the forms column take their
+                share). From 56rem it is a table; below, each client and domain
+                stacks, so nothing needs a sideways swipe. */}
+            <div className="@container">
+            <div className="relative @min-[56rem]:overflow-x-auto">
+              <table className="w-full border-collapse text-left text-ui @max-[56rem]:block @min-[56rem]:min-w-[780px]">
                 <caption className="sr-only">Clients and their domains</caption>
-                <thead className="border-b border-rule-2">
+                <thead className="border-b border-rule-2 @max-[56rem]:hidden">
                   <tr>
                     <th scope="col" className="legend py-2 pl-9 pr-2.5 align-bottom font-semibold">
                       Client and domains
@@ -285,9 +455,9 @@ export function ClientBook({
                   </tr>
                 </thead>
                 {visible.length === 0 ? (
-                  <tbody>
-                    <tr>
-                      <td colSpan={5} className="px-3 py-10 text-center text-ui text-fg-3">
+                  <tbody className="@max-[56rem]:block">
+                    <tr className="@max-[56rem]:block">
+                      <td colSpan={5} className="px-3 py-10 text-center text-ui text-fg-3 @max-[56rem]:block">
                         {scope === "dns" && !q ? "Every domain has its ownership verified." : "Nothing matches that filter."}
                       </td>
                     </tr>
@@ -300,16 +470,18 @@ export function ClientBook({
                         key={c.id}
                         client={c}
                         total={all.domains.length}
-                        onAddDomains={() => addDomainsTo(c.id)}
-                        onDelete={() => setRemoving(all)}
-                        onRename={() => setRenaming(all)}
+                        onAddDomains={canCreate ? () => addDomainsTo(c.id) : null}
+                        onDelete={canManage ? () => setRemoving(all) : null}
+                        onRename={canManage ? () => setRenaming(all) : null}
                         onMove={(d) => setMoving({ domain: d, client: all })}
-                        canMove={clients.length > 1}
+                        canMove={canManage && clients.length > 1}
+                        canSwitch={canManage}
                       />
                     );
                   })
                 )}
               </table>
+            </div>
             </div>
             <p className="max-w-[90ch] text-meta text-fg-3">
               Each client&rsquo;s report address goes in the rua tag of the DMARC record on every domain under it.
@@ -319,37 +491,94 @@ export function ClientBook({
         )}
       </div>
 
-      <div ref={formsRef} className="flex scroll-mt-28 flex-col gap-8 self-start lg:sticky lg:top-[104px]">
-        <AddClient
-          organizationId={organizationId}
-          atLimit={atLimit}
-          limitLine={
-            limits
-              ? `The ${limits.plan} plan allows ${limits.maxClients} client${limits.maxClients === 1 ? "" : "s"}, and ${
-                  limits.clientsUsed !== undefined ? "your workspaces have" : "this workspace has"
-                } ${clientsUsed}. Delete one you no longer look after, or move to a plan with more.`
-              : null
-          }
-          onCreated={(c) => {
-            setJustCreated({ id: c.id, name: c.name });
-            setTarget(c.id);
-          }}
-        />
-        <div className="border-t border-rule pt-7">
-          <AddDomains
-            ref={domainInput}
-            organizationId={organizationId}
-            clients={choices}
-            target={effectiveTarget}
-            onTarget={setTarget}
-            domainLimit={
-              domainsAtLimit && limits && domainsUsed !== null
-                ? `The ${limits.plan} plan allows ${limits.maxActiveDomains} active domain${limits.maxActiveDomains === 1 ? "" : "s"}, and your workspaces have ${domainsUsed}.`
-                : null
-            }
-          />
+      {canCreate ? (
+        // From lg the forms sit beside the book. Below lg they are not drawn
+        // in the page at all: the header and each client row open the same
+        // components in the dialog below, instead of a form after the list.
+        <div ref={formsRef} className="hidden flex-col gap-8 self-start lg:sticky lg:top-[104px] lg:flex">
+          <div id="add-client" data-client-form="client" className="lg:scroll-mt-[68px]">
+            <AddClient
+              organizationId={organizationId}
+              atLimit={atLimit}
+              limitLine={clientLimitLine}
+              onCreated={(c) => {
+                setJustCreated({ id: c.id, name: c.name });
+                setTarget(c.id);
+              }}
+            />
+          </div>
+          <div id="add-domains" data-client-form="domains" className="border-t border-rule pt-7 lg:scroll-mt-[68px]">
+            <AddDomains
+              ref={domainInput}
+              organizationId={organizationId}
+              clients={choices}
+              target={effectiveTarget}
+              onTarget={setTarget}
+              domainLimit={domainLimitLine}
+            />
+          </div>
         </div>
-      </div>
+      ) : (
+        <p className="self-start text-ui text-fg-3 lg:border-t lg:border-rule lg:pt-3" data-testid="create-role-note">
+          Adding clients and domains needs an owner or admin of this workspace.
+        </p>
+      )}
+
+      {canCreate ? (
+        <Dialog
+          open={dialog !== null}
+          onClose={() => {
+            setDialog(null);
+            setAddedInDialog(null);
+            // A dismissed form must not come back on a refresh: drop the
+            // #add-client or #add-domains that opened it. A fresh link (the
+            // Portfolio's Add domain) carries its own hash and still opens it.
+            const { hash, pathname, search } = window.location;
+            if (hash === FORM_HASH.client || hash === FORM_HASH.domains) {
+              window.history.replaceState(window.history.state, "", pathname + search);
+            }
+          }}
+          title={dialog === "client" ? "Add a client" : "Add domains"}
+          testId="client-form-dialog"
+        >
+          {dialog === "client" ? (
+            <AddClient
+              titled={false}
+              organizationId={organizationId}
+              atLimit={atLimit}
+              limitLine={clientLimitLine}
+              onCreated={(c) => {
+                setJustCreated({ id: c.id, name: c.name });
+                setTarget(c.id);
+                // "Create a client, then give it a domain": the domain form,
+                // pointed at the new client, takes the dialog's place.
+                setAddedInDialog(c.name);
+                setDialog("domains");
+              }}
+            />
+          ) : dialog === "domains" ? (
+            <div className="flex flex-col gap-4">
+              {addedInDialog ? (
+                <p role="status" className="flex items-baseline gap-2 text-ui text-fg-2">
+                  <span aria-hidden className="block size-2 shrink-0 translate-y-[-1px] bg-ok" />
+                  <span>
+                    <span className="font-semibold text-ok">{addedInDialog} added.</span> Add its first domain now, or close
+                    this and come back to it.
+                  </span>
+                </p>
+              ) : null}
+              <AddDomains
+                titled={false}
+                organizationId={organizationId}
+                clients={choices}
+                target={effectiveTarget}
+                onTarget={setTarget}
+                domainLimit={domainLimitLine}
+              />
+            </div>
+          ) : null}
+        </Dialog>
+      ) : null}
 
       <DeleteClientDialog
         organizationId={organizationId}
@@ -400,30 +629,45 @@ function ClientGroup({
   onRename,
   onMove,
   canMove,
+  canSwitch,
 }: {
   client: ClientView;
   /** Every domain the client has, whatever the filter leaves. */
   total: number;
-  onAddDomains: () => void;
-  onDelete: () => void;
-  onRename: () => void;
+  /** Null for a role that cannot create domains: the link is not offered. */
+  onAddDomains: (() => void) | null;
+  /** Null for a role that cannot delete clients (owner and admin can). */
+  onDelete: (() => void) | null;
+  /** Null for a role that cannot rename clients (owner and admin can). */
+  onRename: (() => void) | null;
   onMove: (domain: DomainView) => void;
-  /** False while there is only one client: there is nowhere to move a domain to. */
+  /** False while there is only one client, or for a role that cannot move. */
   canMove: boolean;
+  /** Whether Switch provider is offered: importing a switch is `domain:create`. */
+  canSwitch: boolean;
 }) {
   const hasRows = c.domains.length > 0;
   const line = clientLine(c.id);
+  // A dialog opened from the More menu returns focus to whatever held it when
+  // it opened. The menu is still closing then, so put focus on More first:
+  // Escape or Close in the dialog lands back on it.
+  const moreRef = useRef<HTMLButtonElement | null>(null);
+  const later = (run: () => void) => () =>
+    window.setTimeout(() => {
+      moreRef.current?.focus();
+      run();
+    }, 0);
   return (
-    <tbody data-client-id={c.id}>
-      <tr>
-        <th scope="rowgroup" colSpan={5} className="relative px-2.5 pb-1.5 pl-9 pt-6 text-left align-top font-normal">
+    <tbody data-client-id={c.id} className="@max-[56rem]:block">
+      <tr className="@max-[56rem]:block">
+        <th scope="rowgroup" colSpan={5} className="relative px-2.5 pb-1.5 pl-9 pt-6 text-left align-top font-normal @max-[56rem]:block @max-[56rem]:pr-0">
           {/* The client's line runs down from its origin to the last domain. */}
           <span aria-hidden className={clsx("absolute bottom-[-1px] top-[33px]", LINE, hasRows ? line : "border-l-[3px] border-dashed border-fg-4")} />
           <span aria-hidden className="absolute left-[9px] top-[27px] size-[14px] rounded-full border-[3px] border-fg bg-paper" />
           <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
             <div className="min-w-0">
               <p className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
-                <span className="text-body font-bold text-fg">{c.name}</span>
+                <span className="min-w-0 text-body font-bold text-fg [overflow-wrap:anywhere]">{c.name}</span>
                 <span className="tnum text-meta text-fg-3">
                   {total} domain{total === 1 ? "" : "s"}
                 </span>
@@ -456,10 +700,12 @@ function ClientGroup({
                 <CopyButton value={c.reportAddress} label={`Copy the report address for ${c.name}`} testId={`copy-report-address-${c.id}`} />
               </p>
             </div>
-            <div className="-mr-1 flex flex-wrap items-center gap-0.5">
-              <Button size="sm" variant="ghost" onClick={onAddDomains} aria-label={`Add domains to ${c.name}`}>
-                <Plus size={13} /> Add domains
-              </Button>
+            <div className="-mr-1 flex flex-wrap items-center gap-0.5 @max-[56rem]:-ml-2.5 @max-[56rem]:mr-0">
+              {onAddDomains ? (
+                <Button size="sm" variant="ghost" onClick={onAddDomains} aria-label={`Add domains to ${c.name}`}>
+                  <Plus size={13} /> Add domains
+                </Button>
+              ) : null}
               <ButtonLink
                 href={`/clients/reports?client=${encodeURIComponent(c.id)}`}
                 size="sm"
@@ -469,34 +715,66 @@ function ClientGroup({
               >
                 Monthly reports
               </ButtonLink>
-              <ButtonLink
-                href={`/clients/switch?client=${encodeURIComponent(c.id)}`}
-                size="sm"
-                variant="ghost"
-                data-testid={`switch-domains-${c.id}`}
-                aria-label={`Switch provider for ${c.name}: move its domains from another DMARC provider`}
-                title="Move this client's domains from another DMARC provider"
-              >
-                Switch provider
-              </ButtonLink>
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={onRename}
-                data-testid={`rename-client-${c.id}`}
-                aria-label={`Rename ${c.name}`}
-              >
-                Rename
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={onDelete}
-                data-testid="delete-client"
-                aria-label={`Delete ${c.name}`}
-              >
-                Delete
-              </Button>
+              {canSwitch ? (
+                <ButtonLink
+                  href={`/clients/switch?client=${encodeURIComponent(c.id)}`}
+                  size="sm"
+                  variant="ghost"
+                  data-testid={`switch-domains-${c.id}`}
+                  aria-label={`Switch provider for ${c.name}: move its domains from another DMARC provider`}
+                  title="Move this client's domains from another DMARC provider"
+                >
+                  Switch provider
+                </ButtonLink>
+              ) : null}
+              {/* Rare actions: buttons where the table fits, a More menu where
+                  the book stacks. */}
+              {onRename ? (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={onRename}
+                  data-testid={`rename-client-${c.id}`}
+                  aria-label={`Rename ${c.name}`}
+                  className="@max-[56rem]:hidden"
+                >
+                  Rename
+                </Button>
+              ) : null}
+              {onDelete ? (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={onDelete}
+                  data-testid="delete-client"
+                  aria-label={`Delete ${c.name}`}
+                  className="@max-[56rem]:hidden"
+                >
+                  Delete
+                </Button>
+              ) : null}
+              {onRename || onDelete ? (
+                <MenuRoot modal={false}>
+                  <MenuTrigger
+                    ref={moreRef}
+                    className={buttonClass("ghost", "sm", "@min-[56rem]:hidden")}
+                    aria-label={`More actions for ${c.name}`}
+                    data-testid={`client-more-${c.id}`}
+                  >
+                    <span className="inline-flex items-center gap-1">
+                      More <ChevronDown size={13} />
+                    </span>
+                  </MenuTrigger>
+                  <MenuContent align="end" className="min-w-[180px]">
+                    {onRename ? <MenuItem onSelect={later(onRename)}>Rename</MenuItem> : null}
+                    {onDelete ? (
+                      <MenuItem tone="danger" onSelect={later(onDelete)}>
+                        Delete
+                      </MenuItem>
+                    ) : null}
+                  </MenuContent>
+                </MenuRoot>
+              ) : null}
             </div>
           </div>
         </th>
@@ -512,14 +790,19 @@ function ClientGroup({
           />
         ))
       ) : (
-        <tr className="border-b border-rule">
-          <td colSpan={5} className="relative py-2.5 pl-9 pr-2.5 text-meta text-fg-3">
+        <tr className="border-b border-rule @max-[56rem]:block">
+          <td colSpan={5} className="relative py-2.5 pl-9 pr-2.5 text-meta text-fg-3 @max-[56rem]:block">
             <span aria-hidden className={clsx("absolute top-[-1px] h-[16px] border-l-[3px] border-dashed border-fg-4", LINE)} />
             <span aria-hidden className="absolute left-[11px] top-[13px] size-[10px] rounded-full border-[2.5px] border-rule-2 bg-paper" />
-            No domains yet.{" "}
-            <button type="button" className="link font-semibold" onClick={onAddDomains}>
-              Add the first
-            </button>
+            No domains yet.
+            {onAddDomains ? (
+              <>
+                {" "}
+                <button type="button" className="link font-semibold" onClick={onAddDomains}>
+                  Add the first
+                </button>
+              </>
+            ) : null}
           </td>
         </tr>
       )}
@@ -543,8 +826,15 @@ function DomainRow({
   const own = OWNERSHIP[d.status];
   const live = d.status === "VERIFIED";
   return (
-    <tr data-domain-id={d.id} className="border-b border-rule align-baseline">
-      <td className="relative py-2 pl-9 pr-2.5">
+    // Where the book stacks, the row is a wrapping line of its own: the name
+    // across the top, then ownership, policy and the date, then the links. The
+    // row, not the name cell, holds the client's line then, so it runs the
+    // row's full height.
+    <tr
+      data-domain-id={d.id}
+      className="border-b border-rule align-baseline @max-[56rem]:relative @max-[56rem]:flex @max-[56rem]:flex-wrap @max-[56rem]:items-center @max-[56rem]:gap-x-4 @max-[56rem]:gap-y-1.5 @max-[56rem]:pb-2.5 @max-[56rem]:pl-9 @max-[56rem]:pt-2"
+    >
+      <td className="relative py-2 pl-9 pr-2.5 @max-[56rem]:static @max-[56rem]:basis-full @max-[56rem]:p-0">
         <span aria-hidden className={clsx("absolute top-[-1px]", line, LINE, last ? "h-[19px]" : "bottom-[-1px]")} />
         <span
           aria-hidden
@@ -555,15 +845,16 @@ function DomainRow({
         />
         <Link
           href={live ? domainHref(d.slug) : onboardingHref(d.slug)}
-          className="data font-semibold text-fg hover:text-act hover:underline"
+          className="data font-semibold text-fg [overflow-wrap:anywhere] hover:text-act hover:underline"
         >
           {d.name}
         </Link>
       </td>
-      <td className="px-2.5 py-2">
+      <td className="px-2.5 py-2 @max-[56rem]:p-0">
         <OwnershipWord status={d.status} label={own.label} hint={own.hint} />
       </td>
-      <td className="px-2.5 py-2">
+      <td className="px-2.5 py-2 @max-[56rem]:flex @max-[56rem]:items-center @max-[56rem]:gap-2 @max-[56rem]:p-0">
+        <span className="legend hidden @max-[56rem]:inline">Policy</span>
         <PolicyStrip
           inline
           policy={d.policy}
@@ -571,15 +862,19 @@ function DomainRow({
           title={d.scannedLabel ? `Read from DNS on ${d.scannedLabel}` : "DNS has not been scanned for this domain yet"}
         />
       </td>
-      <td className="tnum whitespace-nowrap px-2.5 py-2 text-meta text-fg-3">{d.addedLabel ?? <Nil label="not recorded" />}</td>
-      <td className="whitespace-nowrap px-2.5 py-2 text-right text-meta">
-        <Link href={onboardingHref(d.slug)} className="link font-semibold">
+      <td className="tnum whitespace-nowrap px-2.5 py-2 text-meta text-fg-3 @max-[56rem]:p-0">
+        <span className="hidden @max-[56rem]:inline">Added </span>
+        {d.addedLabel ?? <Nil label="not recorded" />}
+      </td>
+      <td className="whitespace-nowrap px-2.5 py-2 text-right text-meta @max-[56rem]:basis-full @max-[56rem]:p-0 @max-[56rem]:text-left">
+        {/* Taller targets where the book stacks: a thumb, not a pointer. */}
+        <Link href={onboardingHref(d.slug)} className="link font-semibold @max-[56rem]:inline-block @max-[56rem]:py-1.5">
           Setup
         </Link>
         <span aria-hidden className="px-1.5 text-fg-4">
           ·
         </span>
-        <Link href={domainHref(d.slug)} className="link font-semibold">
+        <Link href={domainHref(d.slug)} className="link font-semibold @max-[56rem]:inline-block @max-[56rem]:py-1.5">
           Evidence
         </Link>
         {onMove ? (
@@ -589,7 +884,7 @@ function DomainRow({
             </span>
             <button
               type="button"
-              className="link font-semibold"
+              className="link font-semibold @max-[56rem]:py-1.5"
               onClick={onMove}
               data-testid={`move-domain-${d.id}`}
               aria-label={`Move ${d.name} to another client`}

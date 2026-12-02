@@ -601,6 +601,17 @@ export interface PolicyReadiness {
   blockersByLevel?: { quarantine: string[]; reject: string[] };
 }
 
+export interface ExistingDmarcRecordUpdate {
+  host: string;
+  /** What DNS carries now, as the last scan stored it. */
+  current: string;
+  /** The same record with our address in rua=; equal to current when already there. */
+  value: string;
+  policy: string | null;
+  alreadyReporting: boolean;
+  notes: string[];
+}
+
 export interface OnboardingState {
   state:
     | "ADDED"
@@ -624,6 +635,9 @@ export interface OnboardingState {
     status: string;
     score: number | null;
     dmarcPolicy: string | null;
+    /** When a check proved ownership (stored on the move to VERIFIED); null otherwise.
+     *  Optional for older API builds. */
+    verifiedAt?: string | null;
   };
   reporting: {
     publishedPolicy: string | null;
@@ -649,6 +663,11 @@ export interface OnboardingState {
    *  client-side, so tags, ruf and notes stay consistent with what the backend
    *  verifies. */
   suggestedRecord: DmarcRecordDraft;
+  /** The DMARC record the domain already publishes, with our address added to
+   *  rua= and every other tag kept. Null when none is known (then
+   *  suggestedRecord is a starter for a domain with no record). Optional for
+   *  older API builds. */
+  existingRecord?: ExistingDmarcRecordUpdate | null;
   /** The TLS-RPT record to publish, shown beside the DMARC suggestion. */
   tlsRpt: TlsRecordView;
   /** The ownership TXT record while the domain is not verified; null once it is. */

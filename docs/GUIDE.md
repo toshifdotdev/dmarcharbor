@@ -17,10 +17,14 @@ include Fleet. Your own domain and single sign-on are on Admiralty only.
    school Microsoft account whose organisation has not verified its email
    domain gets a confirmation link first. A password found in a known data
    breach is refused, so choose one you have not used elsewhere.
-2. Create a workspace: your agency's name. You confirm the Data Processing Agreement
-   and the Terms of Service on the same screen, because a workspace cannot exist
-   without them.
-3. Turn on two-step verification from your account's security page. As the owner
+2. Create a workspace: your agency's name. On the same screen you accept the Terms
+   of Service and the Data Processing Agreement, and confirm you may accept them for
+   your organisation, because a workspace cannot exist without them. None of the
+   three boxes is ticked for you.
+3. The Portfolio then asks for your first client and domain. Enter the client's
+   name and the domain, and choose Add and get the records: the next screen shows
+   the two records to publish (step 2 below) and a Check DNS now button.
+4. Turn on two-step verification from your account's security page. As the owner
    you can require it for everyone in the workspace.
 
 Every account starts on Mooring, which is free. Move to another plan from Billing
@@ -28,8 +32,11 @@ when your client book needs it.
 
 ## 2. Add a client and its domains
 
-1. Open Clients and add a client: the company whose domains you look after.
-2. Add its domains one at a time, or paste a list. Each domain belongs to one
+1. Open Clients and choose Add client, at the top of the page: the company whose
+   domains you look after. Your first client may already be there from the
+   Portfolio's first-domain form.
+2. Choose Add domain, or Add domains on the client, and add them one at a time
+   or paste a list. Each domain belongs to one
    workspace only; if another workspace already monitors it, you are told.
    If the client's DNS is on Cloudflare and you have added a Cloudflare connection
    (step 3), choose Import domains on the connection under
@@ -47,8 +54,9 @@ is safe.
 
 ![The Clients page: each client with its report address and its domains, each domain with its ownership state and the policy it publishes](/docs-media/client-book.png "Clients. Each client lists its report address and domains; each domain shows whether ownership is verified and which DMARC policy it publishes. Sample data: invented clients on .example domains.")
 
-Put a domain under the wrong client? Choose Move on its row. Its reports, alerts
-and history go with it, and the confirmation says what changes first.
+Put a domain under the wrong client? Choose Move under the domain. Its reports,
+alerts and history go with it, and the confirmation says what changes first. A
+client's Rename and Delete are under More, beside its Add domains.
 
 ## 3. Start receiving reports
 
@@ -56,9 +64,12 @@ Pick one of three ways.
 
 - **Publish a DMARC record yourself.** The setup page gives the exact record,
   starting at `p=none` with this client's reporting address. If the domain already
-  has a DMARC record, keep it and add our address to its `rua=` list.
+  has a DMARC record, keep it and add our address to its `rua=` list: never
+  replace a `p=quarantine` or `p=reject` record with the `p=none` starter. Once a
+  DNS check has read the existing record, the setup page shows it with our
+  address added and every other tag unchanged, ready to copy.
 - **Publish through Cloudflare** (Fairway and above). Add a Cloudflare connection
-  under Settings, DNS, with an API token that can edit DNS for the zone. Preview
+  under Settings, DNS publishing, with an API token that can edit DNS for the zone. Preview
   the change on the domain's page, publish it, and put the old value back if you
   need to.
 - **Host the DMARC record** (Fairway and above). Point `_dmarc.<domain>` at us with
@@ -75,11 +86,14 @@ unmeasured.
 
 ![A domain's setup page: ownership verified, the DMARC record to publish with its host and value ready to copy, and the setup steps beside it](/docs-media/setup-records.png "A setup page after ownership is verified. The record to publish is on the left with copy buttons, and the steps on the right say what the platform is waiting for. Sample data.")
 
-Once reports arrive, the Portfolio adds every domain together: how far your clients
-have moved towards `p=reject`, the pass rates weighted by mail, and each day's mail,
-passed and failed. A day with no report is hatched, never drawn as zero.
+Once reports arrive, the Portfolio opens with how many domains need you today and
+the list of domains, the ones that need a person first. Below the list it adds every
+domain together: how far your clients have moved towards `p=reject`, the pass rates
+weighted by mail, and each day's mail, passed and failed. A day with no report is
+hatched, never drawn as zero. View trends, beside the summary at the top, jumps
+straight to these figures.
 
-![The Portfolio: the enforcement bar for every domain, DMARC, SPF and DKIM pass rates, and the portfolio's mail and pass rates by day](/docs-media/portfolio.png "The Portfolio. The bar on the left is every domain by the policy it publishes; the charts on the right add every domain's mail together by day, passed in green and failed in red. Sample data: invented clients on .example domains.")
+![The figures below the Portfolio's domain list: the enforcement bar for every domain, DMARC, SPF and DKIM pass rates, and the portfolio's mail and pass rates by day](/docs-media/portfolio.png "The Portfolio's figures, below its domain list. The bar on the left is every domain by the policy it publishes; the charts on the right add every domain's mail together by day, passed in green and failed in red. Sample data: invented clients on .example domains.")
 
 ## 4. Review who sends as the domain
 
@@ -88,7 +102,7 @@ checks to the inbox. Mail that failed both checks is the dashed red line, and it
 ends where the published policy sends it. Below are each sender's share of the mail,
 the mail by day and the pass rates by day.
 
-![A domain page: each sender as a line through SPF and DKIM to the inbox, the failed mail as a dashed red line refused at p=reject, each sender's share, and the mail by day](/docs-media/domain-page.png "A domain page. One line per sender; the dashed red line is mail that failed DMARC, ending where the policy sends it. The volume chart below splits each day's mail into passed and failed. Sample data.")
+![A domain page: each sender as a line through SPF and DKIM to the inbox, the failed mail as a dashed red line refused at p=reject, the policy ladder beside it, and each sender's share of the mail](/docs-media/domain-page.png "A domain page at p=reject. One line per sender; the dashed red line is an unidentified sender whose mail failed DMARC, ending where the policy sends it. Each line's share of the mail is under the map, and the mail by day is further down the page. Sample data.")
 
 1. Open the domain and its Senders tab. Each row is a service or server that sent
    mail as the domain, with how much of its mail failed.
@@ -96,7 +110,7 @@ the mail by day and the pass rates by day.
    yours and failing; the reason they fail is shown beside them.
 3. On Fairway and above, name an owner for each sender, so the person fixing it is
    recorded.
-4. Open the Subdomains tab. It lists names below the domain, such as
+4. Open the Subdomains tab, two along from Senders. It lists names below the domain, such as
    `news.example.com`, that sent mail in the last 90 days and that you do not
    monitor. Monitor the ones that belong to the client (each counts as a domain on
    the plan), and dismiss the rest.
@@ -104,8 +118,8 @@ the mail by day and the pass rates by day.
 If SPF is over the 10-lookup limit, managed SPF (Harbor and above) publishes a
 flattened record from the services you list and keeps it current.
 
-To tidy SPF (Fairway and above), open Reporting and setup and choose Check SPF
-sources. Each include and address range in the record is matched against the servers
+To tidy SPF (Fairway and above), open DNS & setup on the domain page (its tab is
+Reporting and setup) and choose Check SPF sources. Each include and address range in the record is matched against the servers
 that sent the domain's mail in the last 90 days. A source marked "No mail seen" is a
 candidate to remove, which frees its lookups; confirm with the client first, because
 a service that sends rarely may not show up in 90 days. Nothing is called unused
@@ -136,7 +150,8 @@ counts the record's lookups and warns when it goes over 10.
 
 ## 6. Bring in your team
 
-Under Settings, Members, invite colleagues by email as an admin, analyst or viewer.
+Under Settings, Members and roles, choose Invite member beside the page title and
+invite colleagues by email as an admin, analyst or viewer.
 Open invitations count toward your plan's team size, which is per workspace:
 Mooring 2, Fairway 5, Harbor 25, and Admiralty and Fleet have no limit. On
 Admiralty you can connect SAML or OIDC single sign-on instead.
@@ -150,8 +165,9 @@ the workspace, its clients, its active domains or its team, open invitations inc
 
 ## 7. Give your client a view
 
-- **Client portal** (Harbor and above): under Settings, Client portal, invite a
-  contact at the client by email. They get an email with a link to the portal.
+- **Client portal** (Harbor and above): under Settings, Client portal access,
+  choose Grant portal access beside the page title, pick the client and enter the
+  contact's email address. They get an email with a link to the portal.
   Someone new there chooses Create an account, uses exactly the invited address,
   and opens the verification link; someone who already has an account with that
   address just signs in. They see their own domains, senders and monthly

@@ -74,6 +74,7 @@ export function VolumeChart({
   daysWithoutReport,
   domainName,
   showFailures = true,
+  still = false,
 }: {
   points: TrendPoint[];
   spikes: TrendSpike[];
@@ -88,6 +89,9 @@ export function VolumeChart({
   /** False when the series carries no per-day failure counts (the public
    *  share payload): columns are then plain volume, never labelled "passed". */
   showFailures?: boolean;
+  /** Render the finished chart only, with no draw-in on view. For screens a
+   *  person scrolls past and back to (Portfolio), where replaying is noise. */
+  still?: boolean;
 }) {
   const wrap = useRef<HTMLDivElement | null>(null);
   const [width, setWidth] = useState(960);
@@ -133,7 +137,7 @@ export function VolumeChart({
 
   return (
     <figure className="m-0 flex flex-col gap-2" data-draw>
-      <DrawOnView />
+      {still ? null : <DrawOnView />}
       {/* Readout: totals at rest, the hovered day on hover. It is also the legend. */}
       <div className="flex min-h-[20px] flex-wrap items-baseline gap-x-5 gap-y-1 text-meta" aria-hidden>
         {hovered ? (
@@ -167,7 +171,11 @@ export function VolumeChart({
             ) : (
               <Key swatch="bg-fg-2" label="messages" value={fmt(totals.m)} />
             )}
-            <Key swatch="void-hatch border border-rule-2" label="days not measured" value={String(days - observed.length)} />
+            <Key
+              swatch="void-hatch border border-rule-2"
+              label={days - observed.length === 1 ? "day not measured" : "days not measured"}
+              value={String(days - observed.length)}
+            />
             <span className="text-fg-3">daily, by day the report was received</span>
           </>
         )}

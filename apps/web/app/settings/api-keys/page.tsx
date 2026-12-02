@@ -5,7 +5,7 @@ import { instantLabel } from "@/lib/instant";
 import { settingsContext } from "@/lib/settings-context";
 import type { ApiKeyRow } from "@/lib/types";
 import { PlanUnknown } from "@/components/harbor/plan-refusal";
-import { ApiKeysBoard, type KeyView } from "@/components/harbor/settings/api-keys";
+import { ApiKeysBoard, IssueKeyAction, type KeyView } from "@/components/harbor/settings/api-keys";
 import { SettingsFrame } from "@/components/harbor/settings/frame";
 import { ErrorState, PermissionState } from "@/components/ui/states";
 
@@ -49,11 +49,17 @@ export default async function ApiKeysPage() {
     : (["forbidden" as const, null] as const);
 
   const now = Date.now();
+  // Issuing is the owner's (billing:update) on a plan with api.access; the
+  // header action is offered only then, so nobody starts a form the API refuses.
+  const canIssue = ctx.role === null || ctx.role === "owner";
+  const issuing = featureOf(entitlements, "api.access");
+  const offerIssue = listed !== "forbidden" && listed !== null && canIssue && issuing !== false;
   return (
     <SettingsFrame
       ctx={ctx}
       section="api-keys"
       lede="Keys for the public API. Each acts for this whole workspace until it is revoked or expires, so the decision here is mostly which to revoke."
+      actions={offerIssue ? <IssueKeyAction /> : undefined}
     >
       {listed === "forbidden" ? (
         <PermissionState
@@ -69,8 +75,8 @@ export default async function ApiKeysPage() {
           <ApiKeysBoard
             organizationId={ctx.active.id}
             keys={listed.apiKeys.map((k) => view(k, now))}
-            issuing={featureOf(entitlements, "api.access")}
-            canIssue={ctx.role === null || ctx.role === "owner"}
+            issuing={issuing}
+            canIssue={canIssue}
           />
         </>
       )}

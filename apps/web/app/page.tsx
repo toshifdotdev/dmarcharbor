@@ -1,7 +1,8 @@
-import { Suspense } from "react";
+import { cache, Suspense } from "react";
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
-import { ApiError, getAllDomainSignals, getSessionUser, listClients, listWorkspaces } from "@/lib/api";
+import { ApiError, getAllDomainSignals, getSessionUser, getSessionUserId, listClients, listWorkspaces } from "@/lib/api";
+import { strongestRole } from "@/lib/settings-map";
 import { instantLabel } from "@/lib/instant";
 import { daysSinceReport, policyLabel, resolvePosture, type Posture } from "@/lib/posture";
 import { pickActiveWorkspace } from "@/lib/session";
@@ -16,8 +17,37 @@ import { PortfolioOverview } from "@/components/harbor/portfolio-overview";
 import { RefreshButton } from "@/components/harbor/refresh-button";
 import { FirstDomain } from "@/components/harbor/first-domain";
 import { InvitationsForYou } from "@/components/harbor/invitations";
-import { getWorkspaceEntitlements } from "@/lib/api-ops";
+import { getWorkspaceEntitlements, listWorkspaceMembers } from "@/lib/api-ops";
+import { ButtonLink } from "@/components/ui/button";
+import { Plus } from "@/components/ui/icons";
 import { ErrorState, LoadingState, UpgradeNotice } from "@/components/ui/states";
+
+/** One client-list read per request, shared by the board and the header's Add domain. */
+const readClients = cache((organizationId: string) => listClients(organizationId));
+
+/**
+ * Add domain, for a portfolio that already has one: the domain form lives on
+ * Clients, beside the client it goes under, so this opens it there. An empty
+ * portfolio shows its own first-domain form instead, and a role that cannot
+ * create a domain (`domain:create` is owner and admin) is not offered one.
+ * Reads that fail drop the action, never the page.
+ */
+async function AddDomainAction({ organizationId }: { organizationId: string }) {
+  const [clients, members, userId] = await Promise.all([
+    readClients(organizationId).catch(() => null),
+    listWorkspaceMembers(organizationId).then((r) => r.members ?? []).catch(() => null),
+    getSessionUserId().catch(() => null),
+  ]);
+  if (!clients || !clients.some((c) => c.domains.length > 0)) return null;
+  const me = members && userId ? members.find((m) => m.userId === userId) : undefined;
+  const role = members ? strongestRole(me?.role) : null;
+  if (role !== null && role !== "owner" && role !== "admin") return null;
+  return (
+    <ButtonLink href="/clients#add-domains" variant="primary" size="sm" data-testid="portfolio-add-domain">
+      <Plus size={13} /> Add domain
+    </ButtonLink>
+  );
+}
 
 /** The root route serves two different readers (stranger and operator), and
  *  the stranger's page is the one a search engine sees. Its metadata describes
@@ -76,7 +106,16 @@ export default async function RootPage() {
       <div className="flex flex-col gap-6">
         <PageHeader
           title="Portfolio"
-          actions={<RefreshButton />}
+          actions={
+            <>
+              {active ? (
+                <Suspense fallback={null}>
+                  <AddDomainAction organizationId={active.id} />
+                </Suspense>
+              ) : null}
+              <RefreshButton />
+            </>
+          }
         />
         {/* Invitations into other workspaces, for someone who already has one. Renders nothing when there are none. */}
         <InvitationsForYou />
@@ -96,7 +135,7 @@ async function PortfolioData({ organizationId, workspaceName }: { organizationId
   let clientList: Array<{ id: string; name: string }>;
 
   try {
-    const clients = await listClients(organizationId);
+    const clients = await readClients(organizationId);
     clientCount = clients.length;
     clientList = clients.map((c) => ({ id: c.id, name: c.name }));
     const signals = await getAllDomainSignals(
@@ -180,10 +219,28 @@ async function PortfolioData({ organizationId, workspaceName }: { organizationId
   }
 
   return (
+    // The answer, then the list it is about, then the figures: the domains
+    // needing a person (the board sorts them first) come before any chart.
     <div className="flex flex-col gap-7">
-      <Summary rows={rows} clientCount={clientCount} />
-      <PortfolioOverview rows={rows} today={today} />
+      {/* The charts sit below the whole list, two to five screens down on a
+          working portfolio, so the summary offers a quiet way to them. The
+          list keeps its place: what needs a person still comes first. */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-8">
+        <Summary rows={rows} clientCount={clientCount} />
+        {rows.some((r) => (r.trend?.length ?? 0) > 0) ? (
+          <a
+            href="#portfolio-trends"
+            data-testid="view-trends"
+            className="shrink-0 self-start text-ui font-semibold text-fg-2 underline decoration-rule-2 underline-offset-4 transition-colors duration-150 hover:text-act hover:decoration-act sm:mt-1.5"
+          >
+            View trends <span className="font-normal text-fg-3">mail and pass rates</span>
+          </a>
+        ) : null}
+      </div>
       <PortfolioBoard rows={rows} clientCount={clientCount} today={today} />
+      <div id="portfolio-trends" className="scroll-mt-[132px] border-t border-rule pt-7 lg:scroll-mt-[72px]">
+        <PortfolioOverview rows={rows} today={today} />
+      </div>
     </div>
   );
 }

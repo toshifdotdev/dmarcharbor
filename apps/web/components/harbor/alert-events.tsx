@@ -27,6 +27,7 @@ import { useState } from "react";
 import { clsx } from "clsx";
 import { acknowledgeAlert, acknowledgeAlerts } from "@/lib/ops-client";
 import type { EventState } from "@/lib/alert-rules";
+import { REPORT_WRITERS } from "@/lib/report-roles";
 import { domainHref } from "@/lib/route-hrefs";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/dialog";
@@ -67,11 +68,19 @@ export function AlertEvents({
   events,
   truncated,
   watching,
+  canAcknowledge = true,
 }: {
   organizationId: string;
   events: EventView[];
   truncated: boolean;
   watching: boolean;
+  /**
+   * Whether this person may acknowledge (report:update: owner, admin,
+   * analyst; lib/report-roles.ts). False hides the single and bulk
+   * Acknowledge, which the API refuses a viewer; the events stay readable and
+   * filterable.
+   */
+  canAcknowledge?: boolean;
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -125,7 +134,12 @@ export function AlertEvents({
           ]}
         />
         {truncated ? <span className="text-meta text-fg-3">Showing the latest {events.length}.</span> : null}
-        {filter === "open" && open.length > 1 ? (
+        {!canAcknowledge && events.length > 0 ? (
+          <span className="text-meta text-fg-3" data-testid="events-read-only">
+            {REPORT_WRITERS} acknowledge events; you can read and filter them.
+          </span>
+        ) : null}
+        {canAcknowledge && filter === "open" && open.length > 1 ? (
           <Button
             size="sm"
             variant="secondary"
@@ -189,7 +203,7 @@ export function AlertEvents({
       ) : (
         <ol className="flex flex-col border-y border-rule">
           {shown.map((e) => (
-            <EventRow key={e.id} organizationId={organizationId} event={e} />
+            <EventRow key={e.id} organizationId={organizationId} event={e} canAcknowledge={canAcknowledge} />
           ))}
         </ol>
       )}
@@ -197,7 +211,15 @@ export function AlertEvents({
   );
 }
 
-function EventRow({ event: e, organizationId }: { event: EventView; organizationId: string }) {
+function EventRow({
+  event: e,
+  organizationId,
+  canAcknowledge,
+}: {
+  event: EventView;
+  organizationId: string;
+  canAcknowledge: boolean;
+}) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -317,7 +339,7 @@ function EventRow({ event: e, organizationId }: { event: EventView; organization
         </p>
       </div>
 
-      {open ? (
+      {open && canAcknowledge ? (
         <div className="md:col-start-3 md:row-start-1 md:self-start xl:col-start-4">
           <Button size="sm" onClick={acknowledge} busy={busy} busyLabel="Acknowledging" data-testid={`ack-${e.id}`}>
             Acknowledge

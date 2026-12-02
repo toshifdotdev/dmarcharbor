@@ -31,7 +31,8 @@
 
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
+import { ComposerAction, usePanelComposer } from "@/components/harbor/form-composer";
 import {
   cancelInvitation,
   inviteMember,
@@ -123,6 +124,21 @@ export interface Seats {
   plan: string;
 }
 
+const INVITE_HASH = "#invite-member";
+const INVITE_TRIGGER = "header-invite-member";
+
+/**
+ * Invite member, beside the page title, so it is found before the People list.
+ * The page offers it only to an owner or admin with a place free on the team.
+ */
+export function InviteMemberAction() {
+  return (
+    <ComposerAction hash={INVITE_HASH} testId={INVITE_TRIGGER}>
+      Invite member
+    </ComposerAction>
+  );
+}
+
 export function MembersBoard({
   organizationId,
   members,
@@ -188,6 +204,18 @@ export function MembersBoard({
 
   const showTwoStep = canManage && members.some((member) => member.twoFactorEnabled !== undefined);
 
+  // Invite from the header: an owner or admin with a place on the team free.
+  const inviteAllowed = canManage && !seatsFull;
+  const invitePanelRef = useRef<HTMLDivElement | null>(null);
+  const inviteComposer = usePanelComposer({
+    hash: INVITE_HASH,
+    triggerId: INVITE_TRIGGER,
+    enabled: inviteAllowed,
+    panelRef: invitePanelRef,
+    firstField: "invite-email",
+    dialogTestId: "invite-dialog",
+  });
+
   async function invite(e: FormEvent) {
     e.preventDefault();
     const address = email.trim().toLowerCase();
@@ -204,6 +232,11 @@ export function MembersBoard({
     setInvited(address);
     setEmail("");
     router.refresh();
+    // In the dialog, a sent invitation closes it and says so; the waiting list shows it.
+    if (inviteComposer.open) {
+      inviteComposer.close();
+      toast({ title: `Invitation sent to ${address}`, body: "It stays pending until they accept it.", tone: "ok" });
+    }
   }
 
   async function run(action: () => Promise<{ ok: boolean; error?: { message?: string } }>, done: string, close: () => void) {
@@ -342,6 +375,58 @@ export function MembersBoard({
   const withTwoStep = members.filter((m) => m.twoFactorEnabled).length;
   const roleCount = (r: Role) => members.filter((m) => asRole(m.role) === r).length;
 
+  function inviteForm() {
+    return (
+              <form onSubmit={invite} className="flex flex-col gap-3">
+                <div className="flex flex-wrap items-start gap-x-3 gap-y-3">
+                  <Field label="Email address" className="min-w-[min(100%,300px)] flex-1 basis-[300px]">
+                    <Input
+                      type="email"
+                      required
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="alex@youragency.example"
+                      autoComplete="off"
+                      data-testid="invite-email"
+                    />
+                  </Field>
+                  <Field label="Role" hint={ROLE_SUMMARY[inviteRole]} className="w-full sm:w-[min(100%,280px)]">
+                    <Select
+                      value={inviteRole}
+                      onChange={(e) => setInviteRole(e.target.value as Assignable)}
+                      data-testid="invite-role"
+                      className="w-full"
+                    >
+                      {ASSIGNABLE.map((r) => (
+                        <option key={r} value={r}>
+                          {r}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                  <div className="sm:pt-[22px]">
+                    <Button type="submit" variant="primary" busy={inviteBusy} busyLabel="Recording the invitation">
+                      Invite
+                    </Button>
+                  </div>
+                </div>
+                <p className="max-w-[72ch] text-meta text-fg-3">
+                  They get an email with a link. They sign in, or create an account, with exactly this address and find the
+                  invitation waiting: on the first screen, or above the portfolio if they already have a workspace. Signing
+                  in through this workspace&rsquo;s single sign-on accepts it on the way in.
+                </p>
+                <ActionRefusal error={inviteError} />
+                {/* Only while that invitation is still waiting: after a withdrawal it
+                    said "It stays pending" about one that no longer existed. */}
+                {invited && (waiting === null || waiting.some((w) => w.email.toLowerCase() === invited.toLowerCase())) ? (
+                  <Notice tone="ok" title={`Invitation sent to ${invited}`}>
+                    It stays pending until they accept it.
+                  </Notice>
+                ) : null}
+              </form>
+    );
+  }
+
   return (
     <div className="flex flex-col gap-14">
       <Panel
@@ -354,8 +439,14 @@ export function MembersBoard({
           </>
         }
       >
-        <Table caption="Workspace members" minWidth={640}>
-          <THead>
+        {/* Below 40rem of its own width the list stacks: each person is one
+            block (name and email, role, two-step, actions), so a role choice
+            and Remove are on screen without swiping the list sideways. */}
+        <div className="@container">
+        <Table caption="Workspace members" className="min-w-[640px] @max-[40rem]:block @max-[40rem]:min-w-0">
+          {/* Visually hidden when stacked, not removed: screen readers still
+              announce each cell with its column. */}
+          <thead className="border-b border-rule-2 @max-[40rem]:sr-only">
             <tr>
               <Th>Person</Th>
               <Th>Role</Th>
@@ -364,22 +455,22 @@ export function MembersBoard({
                 <span className="sr-only">Action</span>
               </Th>
             </tr>
-          </THead>
-          <TBody>
+          </thead>
+          <tbody className="[&>tr:last-child]:border-b-0 @max-[40rem]:block">
             {members.map((m) => {
               const self = m.userId === selfUserId;
               const role = asRole(m.role);
               const editable = canManage && role !== "owner" && !self;
               return (
-                <Tr key={m.id}>
-                  <Td className="py-2.5">
+                <Tr key={m.id} className="@max-[40rem]:flex @max-[40rem]:flex-wrap @max-[40rem]:items-center @max-[40rem]:gap-x-4 @max-[40rem]:gap-y-2 @max-[40rem]:py-3" data-testid="member-row">
+                  <Td className="py-2.5 @max-[40rem]:block @max-[40rem]:basis-full @max-[40rem]:p-0">
                     <span className="flex flex-wrap items-baseline gap-x-2">
                       <span className="text-body font-semibold">{m.name}</span>
                       {self ? <span className="text-meta font-semibold text-fg-3">you</span> : null}
                     </span>
                     {m.email ? <span className="data block break-all text-meta text-fg-3">{m.email}</span> : null}
                   </Td>
-                  <Td className="py-2.5">
+                  <Td className="py-2.5 @max-[40rem]:block @max-[40rem]:basis-full @max-[40rem]:p-0">
                     {editable ? (
                       <Select
                         size="sm"
@@ -404,7 +495,9 @@ export function MembersBoard({
                     <span className="mt-1 block max-w-[46ch] text-meta text-fg-3">{ROLE_SUMMARY[role]}</span>
                   </Td>
                   {showTwoStep ? (
-                    <Td className="whitespace-nowrap py-2.5">
+                    <Td className="whitespace-nowrap py-2.5 @max-[40rem]:flex @max-[40rem]:items-baseline @max-[40rem]:gap-2 @max-[40rem]:p-0">
+                      {/* The column head is hidden when stacked; its name leads the word instead. */}
+                      <span className="hidden text-meta text-fg-3 @max-[40rem]:inline">Two-step</span>
                       {m.twoFactorEnabled === undefined ? (
                         <span className="text-meta text-fg-3">Not reported</span>
                       ) : m.twoFactorEnabled ? (
@@ -418,7 +511,7 @@ export function MembersBoard({
                       )}
                     </Td>
                   ) : null}
-                  <Td align="right" className="whitespace-nowrap py-2.5">
+                  <Td align="right" className="whitespace-nowrap py-2.5 @max-[40rem]:ml-auto @max-[40rem]:block @max-[40rem]:p-0">
                     <div className="flex flex-wrap items-center justify-end gap-1">
                       {isOwner && !self && m.twoFactorEnabled ? (
                         <Button
@@ -449,13 +542,15 @@ export function MembersBoard({
                 </Tr>
               );
             })}
-          </TBody>
+          </tbody>
         </Table>
+        </div>
         {canManage ? (
           <p className="text-meta text-fg-3">Owners are not re-roled or removed here, and nobody changes their own role.</p>
         ) : null}
       </Panel>
 
+      <div ref={invitePanelRef} onKeyDown={inviteComposer.onPanelKeyDown} className="lg:scroll-mt-[68px]">
       <Panel
         id="invite"
         title="Invite someone"
@@ -497,53 +592,16 @@ export function MembersBoard({
             <ActionRefusal error={inviteError} />
           </div>
         ) : canManage ? (
-          <form onSubmit={invite} className="flex flex-col gap-3">
-            <div className="flex flex-wrap items-start gap-x-3 gap-y-3">
-              <Field label="Email address" className="min-w-[min(100%,300px)] flex-1 basis-[300px]">
-                <Input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="alex@youragency.example"
-                  autoComplete="off"
-                  data-testid="invite-email"
-                />
-              </Field>
-              <Field label="Role" hint={ROLE_SUMMARY[inviteRole]} className="w-full sm:w-[min(100%,280px)]">
-                <Select
-                  value={inviteRole}
-                  onChange={(e) => setInviteRole(e.target.value as Assignable)}
-                  data-testid="invite-role"
-                  className="w-full"
-                >
-                  {ASSIGNABLE.map((r) => (
-                    <option key={r} value={r}>
-                      {r}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-              <div className="sm:pt-[22px]">
-                <Button type="submit" variant="primary" busy={inviteBusy} busyLabel="Recording the invitation">
-                  Invite
-                </Button>
-              </div>
+          <>
+            {/* Below lg the form opens in a dialog, from the header action or this button. */}
+            <div className="lg:hidden">
+              <Button variant="secondary" size="sm" onClick={(e) => inviteComposer.openFrom(e.currentTarget)} data-testid="invite-open-here">
+                Invite someone
+              </Button>
             </div>
-            <p className="max-w-[72ch] text-meta text-fg-3">
-              They get an email with a link. They sign in, or create an account, with exactly this address and find the
-              invitation waiting: on the first screen, or above the portfolio if they already have a workspace. Signing
-              in through this workspace&rsquo;s single sign-on accepts it on the way in.
-            </p>
-            <ActionRefusal error={inviteError} />
-            {/* Only while that invitation is still waiting: after a withdrawal it
-                said "It stays pending" about one that no longer existed. */}
-            {invited && (waiting === null || waiting.some((w) => w.email.toLowerCase() === invited.toLowerCase())) ? (
-              <Notice tone="ok" title={`Invitation sent to ${invited}`}>
-                It stays pending until they accept it.
-              </Notice>
-            ) : null}
-          </form>
+            {/* One form in the document at a time, so its test ids stay unique. */}
+            <div className="hidden lg:block">{inviteComposer.open ? null : inviteForm()}</div>
+          </>
         ) : (
           <p className="text-ui text-fg-2">An owner or admin of this workspace can invite people.</p>
         )}
@@ -667,6 +725,18 @@ export function MembersBoard({
           </div>
         ) : null}
       </Panel>
+      </div>
+
+      {inviteAllowed ? (
+        <Dialog open={inviteComposer.open} onClose={inviteBusy ? () => {} : inviteComposer.close} title="Invite someone" testId="invite-dialog">
+          <div className="flex flex-col gap-3">
+            <p className="text-meta text-fg-3">
+              Invite colleagues. Client contacts go under Client portal access, which limits them to their own client.
+            </p>
+            {inviteForm()}
+          </div>
+        </Dialog>
+      ) : null}
 
       {isOwner && successors.length > 0 ? (
         <Panel

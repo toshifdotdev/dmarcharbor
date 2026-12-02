@@ -4,8 +4,9 @@
  * Designed from what the operator does all day, not from a dashboard template:
  *
  * 1. They work in wide tables (every domain, every sender, every report), so
- *    the frame takes no width. Everything lives in two short rows across the
- *    top; the content gets the whole screen.
+ *    the frame takes as little as it can: one short row across the top, and
+ *    from lg the work areas as a slim rail that collapses to 56px
+ *    (section-nav.tsx). Below lg they are behind Menu in a second row.
  *
  * 2. "Where am I" has one answer, read left to right as an address:
  *    workspace / client / domain. The workspace is the first segment and is
@@ -31,6 +32,7 @@
  */
 
 import Link from "next/link";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { Fragment, type ReactNode } from "react";
 import type { WorkspaceSummary } from "@/lib/types";
@@ -44,7 +46,8 @@ import { AccountMenu } from "./account-menu";
 import { AssistantWidget } from "./assistant/assistant-widget";
 import { brandName } from "./public-frame";
 import { Jump } from "./jump";
-import { SectionNav } from "./section-nav";
+import { RAIL_COOKIE } from "./rail-cookie";
+import { SectionMenu, SectionRail } from "./section-nav";
 import { DpaBanner, HostUnverifiedBanner } from "./shell-banners";
 import { PlanWatch, Watch } from "./watch";
 import { WorkspaceMenu } from "./workspace-menu";
@@ -79,7 +82,7 @@ export async function AppShell({
   if (!activeWorkspace) redirect("/welcome");
 
   // In parallel: the frame must not add a round trip per read.
-  const [hostBrand, dpaOutOfDate, security, user] = await Promise.all([
+  const [hostBrand, dpaOutOfDate, security, user, cookieStore] = await Promise.all([
     readHostBrand(),
     // A failed read renders nothing: failing to reach the agreement state is
     // not proof that the agreement is out of date.
@@ -90,7 +93,10 @@ export async function AppShell({
           .catch(() => null),
     accountLevel ? Promise.resolve(null) : getMySecurity().catch(() => null),
     getSessionUser(),
+    cookies(),
   ]);
+  // The rail's width as the person last chose it, so the server draws it.
+  const railCollapsed = cookieStore.get(RAIL_COOKIE)?.value === "collapsed";
 
   /**
    * The API refuses every workspace route when a member has not enrolled, but
@@ -175,8 +181,10 @@ export async function AppShell({
           <AccountMenu name={user?.name ?? null} email={user?.email ?? null} />
         </div>
 
-        <div className="px-4 sm:px-6 lg:px-8">
-          <SectionNav />
+        {/* Below lg the work areas are behind Menu, in this row; from lg they
+            are the rail beside the content, and the bar is one row. */}
+        <div className="px-4 sm:px-6 lg:hidden">
+          <SectionMenu />
         </div>
 
         {/* Narrow screens: the rest of the address gets its own line rather
@@ -193,36 +201,43 @@ export async function AppShell({
         ) : null}
       </header>
 
-      {dpaOutOfDate ? (
-        <DpaBanner
-          organizationId={activeWorkspace.id}
-          acceptedVersion={dpaOutOfDate.acceptedVersion}
-          currentVersion={dpaOutOfDate.currentVersion}
-        />
-      ) : null}
-      {hostBrand.state === "unverified" ? <HostUnverifiedBanner /> : null}
-      {accountLevel ? null : <PlanWatch organizationId={activeWorkspace.id} />}
+      <div className="flex flex-1">
+        <SectionRail initialCollapsed={railCollapsed} />
 
-      <ToastProvider>
-        <main id="main" tabIndex={-1} className="w-full flex-1 px-4 pb-16 pt-6 outline-none sm:px-6 lg:px-8 lg:pt-7">
-          {children}
-        </main>
-      </ToastProvider>
+        {/* min-w-0: wide tables scroll inside themselves, never the page. */}
+        <div className="flex min-w-0 flex-1 flex-col">
+          {dpaOutOfDate ? (
+            <DpaBanner
+              organizationId={activeWorkspace.id}
+              acceptedVersion={dpaOutOfDate.acceptedVersion}
+              currentVersion={dpaOutOfDate.currentVersion}
+            />
+          ) : null}
+          {hostBrand.state === "unverified" ? <HostUnverifiedBanner /> : null}
+          {accountLevel ? null : <PlanWatch organizationId={activeWorkspace.id} />}
 
-      {/* Our legal pages are not served on an agency's verified domain (they
-          go to the portal there, lib/white-label.ts), so the links would only
-          bounce. The footer stays for the room it keeps above the launcher. */}
-      <footer className="border-t border-rule px-4 pb-[calc(20px+var(--hb-dock,0px))] pt-5 sm:px-6 lg:px-8">
-        {hostBrand.state === "verified" ? null : (
-          <nav aria-label="Legal" className="flex flex-wrap gap-x-5 gap-y-1.5 text-meta">
-            {LEGAL_FOOTER_LINKS.map(([href, label]) => (
-              <Link key={href} href={href} className="text-fg-3 hover:text-fg">
-                {label}
-              </Link>
-            ))}
-          </nav>
-        )}
-      </footer>
+          <ToastProvider>
+            <main id="main" tabIndex={-1} className="w-full flex-1 px-4 pb-16 pt-6 outline-none sm:px-6 lg:px-8 lg:pt-7">
+              {children}
+            </main>
+          </ToastProvider>
+
+          {/* Our legal pages are not served on an agency's verified domain (they
+              go to the portal there, lib/white-label.ts), so the links would only
+              bounce. The footer stays for the room it keeps above the launcher. */}
+          <footer className="border-t border-rule px-4 pb-[calc(20px+var(--hb-dock,0px))] pt-5 sm:px-6 lg:px-8">
+            {hostBrand.state === "verified" ? null : (
+              <nav aria-label="Legal" className="flex flex-wrap gap-x-5 gap-y-1.5 text-meta">
+                {LEGAL_FOOTER_LINKS.map(([href, label]) => (
+                  <Link key={href} href={href} className="text-fg-3 hover:text-fg">
+                    {label}
+                  </Link>
+                ))}
+              </nav>
+            )}
+          </footer>
+        </div>
+      </div>
 
       {accountLevel ? null : <AssistantWidget organizationId={activeWorkspace.id} brand={brandName(hostBrand)} />}
     </div>

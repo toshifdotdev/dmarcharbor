@@ -13,6 +13,13 @@ import {
 } from './dmarc-rollout.service.js';
 import { historicDmarcTags } from '../scanner/dmarc-policy.js';
 import { tlsRecordForDomain, type TlsRecordView } from './tls-report/record.js';
+import {
+  aggregateReportingDetail,
+  dmarcLookupFromScans,
+  dmarcPublishedDetail,
+  existingRecordUpdate,
+  type ExistingRecordUpdate,
+} from './onboarding-steps.js';
 
 export type DmarcPolicyChoice = 'none' | 'quarantine' | 'reject';
 export type ReadinessLevel = 'none' | 'quarantine' | 'reject';
@@ -389,7 +396,16 @@ export async function assessPolicyReadiness(
 }
 
 export interface OnboardingResult extends OnboardingState_ {
-  domain: { id: string; slug: string; name: string; status: string; score: number | null; dmarcPolicy: string | null };
+  domain: {
+    id: string;
+    slug: string;
+    name: string;
+    status: string;
+    score: number | null;
+    dmarcPolicy: string | null;
+    /** When a check last proved ownership (the stored transition to VERIFIED), else null. */
+    verifiedAt: string | null;
+  };
   reporting: {
     publishedPolicy: string | null;
     /** t=y is published (RFC 9989 testing mode). */
@@ -404,6 +420,12 @@ export interface OnboardingResult extends OnboardingState_ {
   /** The next policy stage, per RFC 9989 section 7.4. Replaces the retired pct ladder. */
   rollout: PolicyStageRecommendation;
   suggestedRecord: DmarcRecordDraft;
+  /**
+   * When a DMARC record is already stored for the domain: that record with our
+   * address added to rua=, everything else kept. Null when none is known, and
+   * then suggestedRecord is a starter for a domain with no record.
+   */
+  existingRecord: ExistingRecordUpdate | null;
   /** The TLS-RPT record to publish, shown beside the DMARC suggestion. */
   tlsRpt: TlsRecordView;
   /**
@@ -422,6 +444,7 @@ export async function getOnboardingState(organizationId: string, domainId: strin
       slug: true,
       name: true,
       status: true,
+      verifiedAt: true,
       score: true,
       dmarcPolicy: true,
       dmarcRecord: true,
@@ -438,6 +461,21 @@ export async function getOnboardingState(organizationId: string, domainId: strin
 
   const insights = await getDomainInsights(organizationId, domainId);
   const readiness = await assessPolicyReadiness(organizationId, domainId, insights);
+  // What DNS last answered at _dmarc: a null dmarcRecord alone cannot tell
+  // "no record" from "lookup failed" from "never read" (onboarding-steps.ts).
+  const [lastCompleted, lastAttempt] = await Promise.all([
+    prisma.scan.findFirst({
+      where: { domainId: domain.id, status: 'COMPLETED' },
+      orderBy: { completedAt: 'desc' },
+      select: { result: true },
+    }),
+    prisma.scan.findFirst({
+      where: { domainId: domain.id, status: { in: ['COMPLETED', 'FAILED'] }, completedAt: { not: null } },
+      orderBy: { completedAt: 'desc' },
+      select: { result: true },
+    }),
+  ]);
+  const dmarcLookup = dmarcLookupFromScans(lastCompleted, lastAttempt);
   const tags = readDmarcRecord(domain.dmarcRecord);
   const verified = domain.status === 'VERIFIED';
   const dmarcPublished = tags.tags.v?.toLowerCase() === 'dmarc1';
@@ -468,7 +506,6 @@ export async function getOnboardingState(organizationId: string, domainId: strin
         .filter((host): host is string => Boolean(host)),
     ),
   ];
-  const foreignMailtoDetail = `The record sends reports to ${foreignMailtoHosts.join(', ')} but not to DMARC Harbor. Add ${clientAddress} to rua, or start a switch from the domain page.`;
   const forensicConfigured = tags.forensicTargets.length > 0;
   const openAlerts = readiness.openAlerts + readiness.staleAlerts;
   const historicTags = historicDmarcTags.filter((tag) => tags.tags[tag] !== undefined);
@@ -492,9 +529,12 @@ export async function getOnboardingState(organizationId: string, domainId: strin
       id: 'dmarc_published',
       title: 'Publish a DMARC record',
       status: !verified ? 'blocked' : dmarcPublished ? 'done' : 'pending',
-      detail: dmarcPublished
-        ? `A DMARC record is published with p=${domain.dmarcPolicy ?? 'unknown'}.`
-        : 'Publish the generated TXT record at _dmarc with p=none to begin monitoring.',
+      detail: dmarcPublishedDetail({
+        domainName: domain.name,
+        dmarcPublished,
+        policy: domain.dmarcPolicy,
+        lookup: dmarcLookup,
+      }),
     },
     {
       id: 'aggregate_reporting',
@@ -506,17 +546,17 @@ export async function getOnboardingState(organizationId: string, domainId: strin
           : aggregateCollectable
             ? 'done'
             : 'pending',
-      detail: aggregateCollectable
-        ? reportsReceived
-          ? 'Aggregate reports have already been received for this domain.'
-          : aggregateCollectableByAddress
-            ? 'The record includes our rua=mailto: address, so reports will be delivered to DMARC Harbor.'
-            : `The record sends reports to ${foreignMailtoHosts.join(', ')}, and this workspace collects reports from its own mailbox.`
-        : aggregateWebOnly
-          ? 'This domain publishes reports to a web endpoint rather than a mailbox. DMARC Harbor does not read reports from there yet, so nothing will arrive for this domain until that is arranged.'
-          : tags.aggregateMailtoTargets.length > 0
-            ? foreignMailtoDetail
-            : 'The record has no rua= tag, so no reports will arrive.',
+      detail: aggregateReportingDetail({
+        dmarcPublished,
+        lookup: dmarcLookup,
+        collectable: aggregateCollectable,
+        reportsReceived,
+        collectableByAddress: aggregateCollectableByAddress,
+        mailtoHosts: foreignMailtoHosts,
+        webOnly: aggregateWebOnly,
+        mailtoCount: tags.aggregateMailtoTargets.length,
+        clientAddress,
+      }),
     },
     {
       id: 'reports_flowing',
@@ -589,6 +629,7 @@ export async function getOnboardingState(organizationId: string, domainId: strin
       status: domain.status,
       score: domain.score,
       dmarcPolicy: domain.dmarcPolicy,
+      verifiedAt: domain.status === 'VERIFIED' && domain.verifiedAt ? domain.verifiedAt.toISOString() : null,
     },
     reporting: {
       publishedPolicy: domain.dmarcPolicy,
@@ -613,6 +654,16 @@ export async function getOnboardingState(organizationId: string, domainId: strin
           type: 'TXT' as const,
           value: `dmarc-harbor-verification=${domain.verificationToken}`,
         },
+    existingRecord:
+      dmarcPublished && domain.dmarcRecord
+        ? existingRecordUpdate({
+            domainName: domain.name,
+            record: domain.dmarcRecord,
+            policy: domain.dmarcPolicy,
+            clientAddress,
+            alreadyReporting: aggregateCollectableByAddress,
+          })
+        : null,
     suggestedRecord: buildDmarcRecord(domain.name, 'none', !forensicConfigured, {
       aggregateAddress: clientAddress,
     }),

@@ -12,12 +12,15 @@
  *
  * Built only from the rows the page already loaded: nothing new is asked of
  * the API. Server-rendered; the chart is the one client component.
+ *
+ * Everything here renders finished and still (`still`): people scroll past
+ * these figures and back while working the table, and a drawing that replays
+ * on every return reads as the data changing. Other screens keep draw-in.
  */
 
 import type { TrendPoint } from "@/lib/types";
 import { ENFORCEMENT_STAGES, EnforcementBar, enforcementCounts } from "./enforcement-bar";
 import type { BoardRow } from "./portfolio-board";
-import { DrawOnView } from "./draw-on-view";
 import { PassRateChart } from "./pass-rate-chart";
 import { VolumeChart } from "./volume-chart";
 
@@ -65,7 +68,7 @@ function Enforcement({ rows, today }: { rows: BoardRow[]; today: string }) {
         <span className="tnum text-[28px] font-[740] leading-none tracking-[-0.02em] text-fg">{atReject}</span>{" "}
         <span className="text-fg-3">of {total} at p=reject</span>
       </p>
-      <EnforcementBar policies={policies} />
+      <EnforcementBar policies={policies} still />
       <ul className="flex flex-wrap gap-x-5 gap-y-1.5 text-meta">
         {ENFORCEMENT_STAGES.map((s) => {
           const n = counts.get(s.key) ?? 0;
@@ -128,8 +131,7 @@ function Rates({ rows }: { rows: BoardRow[] }) {
   ];
 
   return (
-    <dl className="grid grid-cols-3 gap-x-6 border-t border-rule pt-4" data-testid="portfolio-rates" data-draw>
-      <DrawOnView />
+    <dl className="grid grid-cols-3 gap-x-6 border-t border-rule pt-4" data-testid="portfolio-rates">
       {items.map((it) => (
         <div key={it.name} className="min-w-0">
           <dt className="text-meta">
@@ -200,11 +202,12 @@ export function PortfolioOverview({ rows, today }: { rows: BoardRow[]; today: st
           lastReportAt={last ? `${last}T00:00:00.000Z` : null}
           daysWithoutReport={freshest}
           domainName="the portfolio"
+          still
         />
         {points.length > 0 ? (
           <div className="mt-4 flex flex-col gap-3">
             <Head name="Pass rates across the portfolio" kind="every domain added together, by day" />
-            <PassRateChart points={points} days={30} today={today} subject="the portfolio" />
+            <PassRateChart points={points} days={30} today={today} subject="the portfolio" still />
           </div>
         ) : null}
       </section>

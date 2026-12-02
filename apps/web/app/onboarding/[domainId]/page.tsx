@@ -14,6 +14,7 @@ import {
 } from "@/lib/api-ops";
 import { featureOf, includedFrom } from "@/lib/entitlements";
 import { readHostBrand } from "@/lib/host-brand";
+import { instantLabel } from "@/lib/instant";
 import { domainHref } from "@/lib/route-hrefs";
 import { resolveActiveWorkspace } from "@/lib/session";
 import { strongestRole } from "@/lib/settings-map";
@@ -232,7 +233,13 @@ export default async function OnboardingPage({ params }: { params: Promise<{ dom
   const required = steps.filter((s) => s.status !== "optional");
   const doneCount = required.filter((s) => s.status === "done").length;
   const nextStep = steps.find((s) => s.status === "pending") ?? null;
-  const badge = STATE_BADGE[onboarding.state];
+  // AWAITING_REPORTS is the API's state for any live DMARC record without
+  // reports yet, including one whose reports cannot reach this workspace (no
+  // rua=, another vendor's address, a web endpoint). The aggregate step says
+  // which, so the badge and lede follow it rather than call the records "in place".
+  const aggregateStep = steps.find((s) => s.id === "aggregate_reporting") ?? null;
+  const reportingBlocked = onboarding.state === "AWAITING_REPORTS" && aggregateStep !== null && aggregateStep.status !== "done";
+  const badge = reportingBlocked ? { label: "Reporting not set up", tone: "warn" as const } : STATE_BADGE[onboarding.state];
   const measuring = onboarding.state === "MONITORING";
   const verified = domain.status === "VERIFIED" || onboarding.domain.status === "VERIFIED";
 
@@ -244,7 +251,9 @@ export default async function OnboardingPage({ params }: { params: Promise<{ dom
       case "AWAITING_DMARC_RECORD":
         return "Ownership is verified. Publish the DMARC record below to start receiving reports.";
       case "AWAITING_REPORTS":
-        return "The records are in place. Receivers usually send their first reports within 24 to 48 hours; this page and the domain page update as they arrive.";
+        return reportingBlocked && aggregateStep
+          ? `A DMARC record is live, but its reports cannot reach this workspace yet. ${aggregateStep.detail}`
+          : "The records are in place. Receivers usually send their first reports within 24 to 48 hours; this page and the domain page update as they arrive.";
       case "MONITORING":
         return "Reports are arriving and the domain is being measured. Its posture, senders and history are on the domain page.";
       case "NEEDS_ATTENTION":
@@ -320,6 +329,8 @@ export default async function OnboardingPage({ params }: { params: Promise<{ dom
               brand={brand}
               ownership={onboarding.ownershipRecord ?? null}
               switchRecord={switchRecord}
+              confirmedLabel={onboarding.domain.verifiedAt ? instantLabel(onboarding.domain.verifiedAt) : null}
+              existing={onboarding.existingRecord ?? null}
             />
           </section>
         </div>

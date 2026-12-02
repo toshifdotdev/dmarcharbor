@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
-import { redirect } from "next/navigation";
 import { listClients } from "@/lib/api";
 import { getPlanCatalog, getWorkspaceEntitlements } from "@/lib/api-ops";
 import { featureOf, includedFrom } from "@/lib/entitlements";
 import { readHostBrand } from "@/lib/host-brand";
-import { resolveActiveWorkspace } from "@/lib/session";
+import { settingsContext } from "@/lib/settings-context";
 import type { ClientRow } from "@/lib/types";
 import { AppShell } from "@/components/harbor/app-shell";
-import { ClientBook, type ClientView } from "@/components/harbor/client-book";
+import { ClientBook, ClientFormJump, type ClientView } from "@/components/harbor/client-book";
+import { Plus } from "@/components/ui/icons";
 import { PageHeader } from "@/components/harbor/page-header";
 import { brandName } from "@/components/harbor/public-frame";
 import { RefreshButton } from "@/components/harbor/refresh-button";
@@ -53,8 +53,13 @@ function dateLabel(value: string | null): string | null {
  * Three states, never two: a failed read is never "no clients yet".
  */
 export default async function ClientsPage({ searchParams }: { searchParams: Promise<{ deleted?: string }> }) {
-  const { workspaces, active } = await resolveActiveWorkspace();
-  if (!active) redirect("/welcome");
+  // settingsContext redirects to /welcome when there is no workspace, and
+  // reads the person's role from the roster.
+  const { workspaces, active, role } = await settingsContext();
+  // Creating a client or a domain is `client:create` / `domain:create`, held by
+  // owner and admin (apps/api permissions.ts). An unread roster offers the
+  // actions, as the rest of the console does: the API still decides.
+  const canAdd = role === null || role === "owner" || role === "admin";
   // A domain deleted from its setup page, named in the notice only when it
   // reads as a domain name, so the address cannot put other words on screen.
   const { deleted } = await searchParams;
@@ -107,6 +112,18 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
           }
           actions={
             <>
+              {/* First, so on a phone they wrap straight under the title,
+                  ahead of the exports, the usage line, the filter and the book. */}
+              {clients && canAdd ? (
+                <ClientFormJump form="client" variant="primary" testId="header-add-client">
+                  <Plus size={13} /> Add client
+                </ClientFormJump>
+              ) : null}
+              {clients && clients.length > 0 && canAdd ? (
+                <ClientFormJump form="domains" testId="header-add-domain">
+                  <Plus size={13} /> Add domain
+                </ClientFormJump>
+              ) : null}
               {clients && clients.length > 0 ? <ClientBookExport organizationId={active.id} /> : null}
               {clients && clients.length > 0 ? (
                 <UsageExport
@@ -125,6 +142,11 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
         ) : (
           <ClientBook
             organizationId={active.id}
+            canCreate={canAdd}
+            // Rename and Delete are `client:update` / `client:delete`, moving a
+            // domain is `client:update`, and importing a switch is
+            // `domain:create`: owner and admin for all four, like creating.
+            canManage={canAdd}
             clients={views}
             productName={brandName(brand)}
             deletedDomain={deletedDomain}

@@ -55,12 +55,15 @@ export function AlertRules({
   rules,
   members,
   editable,
+  readOnlyReason = "Rules are read-only here: changing them needs alerting on the plan.",
   unwatched,
 }: {
   organizationId: string;
   rules: RuleView[];
   members: MemberChoice[];
   editable: boolean;
+  /** Why the rules are read-only, when they are: the plan, or the person's role. */
+  readOnlyReason?: string;
   /** Domains no enabled rule watches, by name. */
   unwatched?: string[];
 }) {
@@ -122,7 +125,7 @@ export function AlertRules({
   return (
     <>
       {!editable ? (
-        <p className="text-meta text-fg-3">Rules are read-only here: changing them needs alerting on the plan.</p>
+        <p className="text-meta text-fg-3">{readOnlyReason}</p>
       ) : null}
       <ul className="flex flex-col border-y border-rule">
         {rules.map((r) => (

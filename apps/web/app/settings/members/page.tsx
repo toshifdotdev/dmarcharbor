@@ -5,7 +5,8 @@ import { splitInvitations } from "@/lib/invitations";
 import { settingsContext } from "@/lib/settings-context";
 import { mayChange } from "@/lib/settings-map";
 import { SettingsFrame } from "@/components/harbor/settings/frame";
-import { MembersBoard, type InvitationView, type MemberView, type Seats } from "@/components/harbor/settings/members";
+import { InviteMemberAction, MembersBoard, type InvitationView, type MemberView, type Seats } from "@/components/harbor/settings/members";
+import { limitReached } from "@/lib/entitlements";
 import { ErrorState } from "@/components/ui/states";
 
 export const metadata: Metadata = { title: "Members and roles" };
@@ -70,15 +71,21 @@ export default async function MembersPage() {
         }
       : null;
 
+  // Invite member beside the title: the same rule the board's form follows (an
+  // owner or admin, and a place free on the team when the counts were read).
+  const canManage = ctx.role === null ? true : mayChange(ctx.role, "admin");
+  const full = seats !== null && limitReached({ used: seats.members + seats.pending, limit: seats.limit });
+  const offerInvite = members !== null && canManage && !full;
+
   return (
-    <SettingsFrame ctx={ctx} section="members">
+    <SettingsFrame ctx={ctx} section="members" actions={offerInvite ? <InviteMemberAction /> : undefined}>
       {members ? (
         <MembersBoard
           organizationId={ctx.active.id}
           members={members}
           invitations={invitations}
           security={security}
-          canManage={ctx.role === null ? true : mayChange(ctx.role, "admin")}
+          canManage={canManage}
           isOwner={ctx.role === "owner"}
           selfUserId={ctx.userId}
           seats={seats}

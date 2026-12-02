@@ -28,6 +28,7 @@ import { listNotifications } from "@/lib/notifications-client";
 import type { AlertEventRow, PageEnvelope, ResolvedEntitlements } from "@/lib/types";
 import { Notice } from "@/components/ui/notice";
 import { Button } from "@/components/ui/button";
+import { Bell, Tray } from "@/components/ui/icons";
 
 type Reading = { state: "pending" } | { state: "failed" } | { state: "ok"; n: number; more?: boolean };
 
@@ -102,8 +103,8 @@ function WatchItem({
   mark: "alert" | "unread";
   testId: string;
 }) {
-  const short = mark === "alert" ? "alerts" : "unread";
   const live = reading.state === "ok" && reading.n > 0;
+  const count = reading.state === "ok" ? `${reading.n}${reading.more ? "+" : ""}` : "";
   const label =
     reading.state === "pending"
       ? "Checking…"
@@ -111,46 +112,54 @@ function WatchItem({
         ? "Not checked"
         : reading.n === 0
           ? none
-          : `${reading.n}${reading.more ? "+" : ""} ${noun(reading.n)}`;
+          : `${count} ${noun(reading.n)}`;
+  // The link's whole name, said the same at every width: which page it opens,
+  // then the reading. A failed read says it is unknown, never zero.
+  const page = mark === "alert" ? "Alerts" : "Notifications";
+  const spoken =
+    reading.state === "failed"
+      ? `${page}: not checked, the count could not be read just now`
+      : reading.state === "pending"
+        ? `${page}: checking`
+        : `${page}: ${reading.n === 0 ? none.toLowerCase() : label}`;
+  // Alerts is the workspace's bell; Notifications is your own inbox.
+  const Icon = mark === "alert" ? Bell : Tray;
   return (
     <Link
       href={href}
       data-testid={testId}
       data-state={reading.state}
-      title={reading.state === "failed" ? "This could not be read just now. It is unknown, not zero." : undefined}
+      data-count={reading.state === "ok" ? reading.n : undefined}
+      aria-label={spoken}
+      title={reading.state === "failed" ? "This could not be read just now. It is unknown, not zero." : spoken}
       className={clsx(
-        "flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-meta font-semibold hover:bg-paper-3",
+        "relative flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full text-meta font-semibold hover:bg-paper-3",
+        // A 36px round target on phones; a labelled pill from lg.
+        "w-9 justify-center lg:w-auto lg:justify-start lg:px-2.5",
         live ? "text-fg" : "text-fg-3",
       )}
     >
-      <span aria-hidden className="grid size-2.5 place-items-center">
-        {reading.state === "failed" ? (
-          <span className="block size-2 border border-void" />
-        ) : live && mark === "alert" ? (
-          // An open alert waits for a person: the warning ring, not red.
-          <span className="block size-2.5 rounded-full border-2 border-warn-mark" />
-        ) : live ? (
-          // Something new for you: the accent dot.
-          <span className="block size-2 rounded-full bg-act" />
-        ) : mark === "alert" ? (
-          // At rest each reading keeps its own shape, so "0" beside a square
-          // and "0" beside a ring cannot be confused on a phone. Nothing open
-          // is a good state, so it is green.
-          <span className={clsx("block size-2", reading.state === "ok" ? "bg-done" : "border border-fg-4")} />
-        ) : (
-          <span
-            className={clsx("block size-2 rounded-full", reading.state === "ok" ? "border-[1.5px] border-done" : "border border-fg-4")}
-          />
-        )}
+      <Icon size={16} className="shrink-0" />
+      {/* From lg: the words, as before. */}
+      <span aria-hidden className="tnum hidden lg:inline">
+        {label}
       </span>
-      {/* Narrow screens keep the number and drop the words; the accessible
-          name keeps the whole sentence. */}
-      <span className="tnum hidden lg:inline">{label}</span>
-      <span className="tnum lg:hidden" aria-hidden>
-        {reading.state === "ok" ? `${reading.n}${reading.more ? "+" : ""}` : reading.state === "failed" ? "?" : "…"}
-        <span className="hidden font-medium text-fg-3 sm:inline"> {short}</span>
-      </span>
-      <span className="sr-only lg:hidden">{label}</span>
+      {/* Below lg: a badge only when there is a count to show, or a hollow
+          mark when the read failed. Clear and pending show the icon alone. */}
+      {live ? (
+        <span
+          aria-hidden
+          className={clsx(
+            "tnum absolute -right-0.5 -top-0.5 grid h-[17px] min-w-[17px] place-items-center rounded-full px-1 text-[10.5px] font-bold ring-2 ring-paper lg:hidden",
+            // An open alert waits for a person: amber, not red. Unread is yours: the accent.
+            mark === "alert" ? "bg-warn-mark text-fg" : "bg-act text-act-ink",
+          )}
+        >
+          {reading.n > 99 ? "99+" : count}
+        </span>
+      ) : reading.state === "failed" ? (
+        <span aria-hidden className="absolute right-0.5 top-0.5 block size-2 rounded-full border border-void bg-paper lg:hidden" />
+      ) : null}
     </Link>
   );
 }

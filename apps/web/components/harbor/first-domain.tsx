@@ -45,6 +45,7 @@ import { Notice } from "@/components/ui/notice";
 import { ArrowRight } from "@/components/ui/icons";
 import { DnsHandoff, type PublishRecord } from "./dns-handoff";
 import { OwnershipCheck } from "./ownership-check";
+import { STARTER_NOTE } from "./domain-records";
 import { ActionRefusal, PlanLimitNotice, UsageLine, type ActionError } from "./plan-refusal";
 import { RouteList } from "./route-list";
 import { SetupRail } from "./setup-rail";
@@ -113,6 +114,8 @@ export function FirstDomain({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ActionError | null>(null);
   const [added, setAdded] = useState<Added | null>(null);
+  // Set by a check on the records screen; decides which action is primary there.
+  const [ownershipVerified, setOwnershipVerified] = useState(false);
 
   const domain = useMemo(() => cleanDomain(rawDomain), [rawDomain]);
   const domainOk = DOMAIN.test(domain);
@@ -191,7 +194,9 @@ export function FirstDomain({
               purpose: "Start receiving DMARC reports",
               host: added.dmarc.host,
               value: added.dmarc.value,
-              note: "p=none only watches: no mail is blocked or quarantined. If a DMARC record already exists here, replace it rather than adding a second one: a domain can have only one.",
+              // The domain was added a moment ago and nothing has read its DNS,
+              // so this cannot know whether a record exists: never "replace it".
+              note: STARTER_NOTE,
               testId: "suggested-record",
             },
           ]
@@ -229,10 +234,22 @@ export function FirstDomain({
           <aside className="flex flex-col gap-6 self-start border-t border-rule pt-5 lg:border-l lg:border-t-0 lg:pl-8 lg:pt-0">
             <div>
               <p className="pb-2 text-ui font-semibold text-fg">Once it is published</p>
-              <OwnershipCheck organizationId={organizationId} domainId={added.id} verified={false} refreshOnResult={false} />
+              <OwnershipCheck
+                organizationId={organizationId}
+                domainId={added.id}
+                verified={false}
+                refreshOnResult={false}
+                onResult={(v) => setOwnershipVerified(v.status === "VERIFIED")}
+              />
             </div>
             <div className="flex flex-col gap-2 border-t border-rule pt-5">
-              <ButtonLink href={onboardingHref(added.slug)} variant="primary" data-testid="continue-setup">
+              {/* One primary per state: the check until ownership is proven (the
+                  check's own button is primary then), the setup page after. */}
+              <ButtonLink
+                href={onboardingHref(added.slug)}
+                variant={ownershipVerified ? "primary" : "secondary"}
+                data-testid="continue-setup"
+              >
                 Continue on the setup page
                 <ArrowRight size={14} />
               </ButtonLink>
@@ -242,6 +259,7 @@ export function FirstDomain({
                 className="link mt-2 self-start text-ui font-semibold"
                 onClick={() => {
                   setAdded(null);
+                  setOwnershipVerified(false);
                   setRawDomain("");
                   setClientChoice(clients[0]?.id ?? "new");
                   router.refresh();

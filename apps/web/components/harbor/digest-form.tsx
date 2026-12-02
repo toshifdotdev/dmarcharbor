@@ -19,6 +19,7 @@
  * the box is shown disabled with the reason.
  */
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useState, useSyncExternalStore, type FormEvent } from "react";
 import { createReportDigest } from "@/lib/ops-client";
@@ -227,10 +228,16 @@ export function DigestForm({
   organizationId,
   domainGroups,
   forensicsOnPlan,
+  titled = true,
+  onCreated,
 }: {
   organizationId: string;
   domainGroups: Array<{ clientName: string; domains: Array<{ id: string; name: string }> }>;
   forensicsOnPlan: boolean;
+  /** False inside a dialog, whose own title already names the form. */
+  titled?: boolean;
+  /** Called after the API accepted the digest, with what was scheduled: the dialog closes on it. */
+  onCreated?: (summary: string) => void;
 }) {
   const router = useRouter();
   const id = useId();
@@ -263,31 +270,46 @@ export function DigestForm({
       return;
     }
     const name = domainGroups.flatMap((g) => g.domains).find((d) => d.id === domainId)?.name ?? "the domain";
-    setCreated(`${scheduleLabel(schedule)} for ${name}.`);
+    const summary = `${scheduleLabel(schedule)} for ${name}.`;
     setRecipients("");
     router.refresh();
+    if (onCreated) {
+      onCreated(summary);
+      return;
+    }
+    setCreated(summary);
   }
 
   if (!first) {
     return (
-      <section className="flex flex-col gap-2">
-        <h2 className="display text-h3 text-fg">New digest</h2>
-        <p className="text-ui text-fg-3">A digest summarises one domain. Add a domain on Clients first.</p>
+      <section className="flex flex-col gap-2" data-testid="digest-no-domain">
+        {titled ? <h2 className="display text-h3 text-fg">New digest</h2> : null}
+        <p className="text-ui text-fg-3">
+          A digest summarises one domain. Add a domain on{" "}
+          <Link href="/clients" className="link font-semibold">
+            Clients
+          </Link>{" "}
+          first.
+        </p>
       </section>
     );
   }
 
   return (
-    <section aria-labelledby={`${id}-head`} className="flex flex-col gap-3">
-      <div>
-        <h2 id={`${id}-head`} className="display text-h3 text-fg">
-          New digest
-        </h2>
-        <p className="mt-0.5 text-meta text-fg-3">One domain&rsquo;s summary, to the people who should read it.</p>
-      </div>
-      <form onSubmit={submit} className="flex flex-col gap-3.5">
+    <section aria-labelledby={titled ? `${id}-head` : undefined} aria-label={titled ? undefined : "New digest"} className="flex flex-col gap-3">
+      {titled ? (
+        <div>
+          <h2 id={`${id}-head`} className="display text-h3 text-fg">
+            New digest
+          </h2>
+          <p className="mt-0.5 text-meta text-fg-3">One domain&rsquo;s summary, to the people who should read it.</p>
+        </div>
+      ) : (
+        <p className="text-meta text-fg-3">One domain&rsquo;s summary, to the people who should read it.</p>
+      )}
+      <form onSubmit={submit} className="flex flex-col gap-3.5" data-testid="digest-form">
         <Field label="Domain">
-          <Select value={domainId} onChange={(e) => setDomainId(e.target.value)} className="w-full">
+          <Select value={domainId} onChange={(e) => setDomainId(e.target.value)} className="w-full" data-testid="digest-domain">
             {domainGroups.map((g) => (
               <optgroup key={g.clientName} label={g.clientName}>
                 {g.domains.map((d) => (

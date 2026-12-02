@@ -97,9 +97,15 @@ export function AlertRuleForm({
   defaultRecipient,
   spoofing,
   spoofingFrom = "included on a higher plan",
+  titled = true,
+  onCreated,
 }: {
   /** "included from Harbor", from the catalog: said when spoofing alerts are off the plan. */
   spoofingFrom?: string;
+  /** False inside a dialog, whose own title already names the form. */
+  titled?: boolean;
+  /** Called after the API accepted the rule, with its name: the dialog closes on it. */
+  onCreated?: (name: string) => void;
   organizationId: string;
   domainGroups: Array<{ clientName: string; domains: Array<{ id: string; name: string }> }>;
   members: MemberChoice[];
@@ -179,19 +185,30 @@ export function AlertRuleForm({
       setError(res.error);
       return;
     }
-    setCreated(effectiveName.trim());
-    // A confirmation, not a state: the rules list is the record from here on.
-    setTimeout(() => setCreated(null), 6000);
+    const createdName = effectiveName.trim();
     setName("");
     setNameTouched(false);
     router.refresh();
+    if (onCreated) {
+      onCreated(createdName);
+      return;
+    }
+    setCreated(createdName);
+    // A confirmation, not a state: the rules list is the record from here on.
+    setTimeout(() => setCreated(null), 6000);
   }
 
   if (!firstDomain) {
     return (
-      <section className="flex flex-col gap-2">
-        <h2 className="display text-h3 text-fg">New alert rule</h2>
-        <p className="text-ui text-fg-3">A rule watches one domain. Add a domain on Clients first.</p>
+      <section className="flex flex-col gap-2" data-testid="alert-rule-no-domain">
+        {titled ? <h2 className="display text-h3 text-fg">New alert rule</h2> : null}
+        <p className="text-ui text-fg-3">
+          A rule watches one domain. Add a domain on{" "}
+          <Link href="/clients" className="link font-semibold">
+            Clients
+          </Link>{" "}
+          first.
+        </p>
       </section>
     );
   }
@@ -200,16 +217,20 @@ export function AlertRuleForm({
   const unit = n(threshold) === 1 ? meta.unit.one : meta.unit.many;
 
   return (
-    <section aria-labelledby={`${id}-head`} className="flex flex-col gap-3">
-      <div>
-        <h2 id={`${id}-head`} className="display text-h3 text-fg">
-          New alert rule
-        </h2>
-        <p className="mt-0.5 text-meta text-fg-3">One domain, one condition, and who it wakes.</p>
-      </div>
-      <form onSubmit={submit} className="flex flex-col gap-3.5">
+    <section aria-labelledby={titled ? `${id}-head` : undefined} aria-label={titled ? undefined : "New alert rule"} className="flex flex-col gap-3">
+      {titled ? (
+        <div>
+          <h2 id={`${id}-head`} className="display text-h3 text-fg">
+            New alert rule
+          </h2>
+          <p className="mt-0.5 text-meta text-fg-3">One domain, one condition, and who it wakes.</p>
+        </div>
+      ) : (
+        <p className="text-meta text-fg-3">One domain, one condition, and who it wakes.</p>
+      )}
+      <form onSubmit={submit} className="flex flex-col gap-3.5" data-testid="alert-rule-form">
         <Field label="Domain">
-          <Select value={domainId} onChange={(e) => setDomainId(e.target.value)} className="w-full">
+          <Select value={domainId} onChange={(e) => setDomainId(e.target.value)} className="w-full" data-testid="alert-rule-domain">
             {domainGroups.map((g) => (
               <optgroup key={g.clientName} label={g.clientName}>
                 {g.domains.map((d) => (

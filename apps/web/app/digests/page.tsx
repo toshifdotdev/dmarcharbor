@@ -5,9 +5,11 @@ import { getWorkspaceEntitlements, listReportDigests } from "@/lib/api-ops";
 import { nextDigestDue, scheduleLabel } from "@/lib/digest-schedule";
 import { featureOf } from "@/lib/entitlements";
 import { instantLabel } from "@/lib/instant";
-import { resolveActiveWorkspace } from "@/lib/session";
+import { canUpdateReports } from "@/lib/report-roles";
+import { settingsContext } from "@/lib/settings-context";
 import { AppShell } from "@/components/harbor/app-shell";
 import { DigestBoard, type DigestView } from "@/components/harbor/digest-board";
+import { DigestComposer, ScheduleDigestAction } from "@/components/harbor/digest-composer";
 import { DigestForm } from "@/components/harbor/digest-form";
 import { OpsSection } from "@/components/harbor/ops-parts";
 import { PageHeader } from "@/components/harbor/page-header";
@@ -31,8 +33,13 @@ export const metadata: Metadata = { title: "Digests" };
  * is the failure state, never "no digests yet".
  */
 export default async function DigestsPage() {
-  const { workspaces, active } = await resolveActiveWorkspace();
+  // The role, from the roster checked against the session: creating a digest
+  // is report:update in the API (notification.routes.ts), held by owner, admin
+  // and analyst. An unread roster offers the action, as the rest of the
+  // console does; the API still decides.
+  const { workspaces, active, role } = await settingsContext();
   if (!active) redirect("/welcome");
+  const canSchedule = canUpdateReports(role);
 
   const [entitlements, clients, digests] = await Promise.all([
     getWorkspaceEntitlements(active.id).catch(() => null),
@@ -74,6 +81,11 @@ export default async function DigestsPage() {
   const domainGroups = (clients ?? [])
     .filter((c) => c.domains.length > 0)
     .map((c) => ({ clientName: c.name, domains: c.domains.map((d) => ({ id: d.id, name: d.name })) }));
+  // The header's Schedule digest, offered only where the form can be used: a
+  // role that may create digests, a plan not known to lack them, and a domain
+  // to summarise.
+  const offerSchedule = canSchedule && digestsOnPlan !== false && clients !== null && domainGroups.length > 0;
+  const formProps = { organizationId: active.id, domainGroups, forensicsOnPlan: forensicsOnPlan === true };
 
   return (
     <AppShell workspaces={workspaces} activeWorkspace={active} trail={[{ label: "Digests" }]}>
@@ -99,7 +111,13 @@ export default async function DigestsPage() {
               </>
             ) : null
           }
-          actions={<RefreshButton />}
+          actions={
+            <>
+              {/* First, so on a phone it sits straight under the title, ahead of the schedule. */}
+              {offerSchedule ? <ScheduleDigestAction /> : null}
+              <RefreshButton />
+            </>
+          }
         />
 
         {entitlements === null ? <PlanUnknown what="scheduled digests" /> : null}
@@ -118,6 +136,7 @@ export default async function DigestsPage() {
                 digests={views}
                 forensicsOnPlan={forensicsOnPlan === true}
                 onPlan={digestsOnPlan !== false}
+                canManage={canSchedule}
               />
             )}
           </OpsSection>
@@ -131,8 +150,18 @@ export default async function DigestsPage() {
               />
             ) : clients === null ? (
               <ErrorState what="the domain list" detail="The new-digest form needs it to offer domains." />
+            ) : !canSchedule ? (
+              <section className="flex flex-col gap-2" data-testid="digest-read-only">
+                <h2 className="display text-h3 text-fg">New digest</h2>
+                <p className="text-ui text-fg-2">
+                  Owners, admins and analysts schedule digests. You are a {role}: you can see every scheduled digest here.
+                </p>
+              </section>
+            ) : domainGroups.length === 0 ? (
+              // Says so at every width: there is no form to open yet.
+              <DigestForm {...formProps} />
             ) : (
-              <DigestForm organizationId={active.id} domainGroups={domainGroups} forensicsOnPlan={forensicsOnPlan === true} />
+              <DigestComposer {...formProps} />
             )}
           </aside>
         </div>

@@ -58,12 +58,15 @@ export function AddClient({
   atLimit,
   limitLine,
   onCreated,
+  titled = true,
 }: {
   organizationId: string;
   /** The plan's client limit is reached: the form explains rather than fails. */
   atLimit: boolean;
   limitLine: string | null;
   onCreated: (client: { id: string; name: string; slug: string }) => void;
+  /** False inside a dialog, whose own title already names the form. */
+  titled?: boolean;
 }) {
   const router = useRouter();
   const id = useId();
@@ -105,10 +108,12 @@ export function AddClient({
   if (atLimit) {
     // The quota is used up: say so instead of a form the API would refuse.
     return (
-      <section aria-labelledby={`${id}-head`} className="flex flex-col gap-3">
-        <h2 id={`${id}-head`} className="text-h3 font-bold tracking-[-0.01em] text-fg">
-          Add a client
-        </h2>
+      <section aria-labelledby={titled ? `${id}-head` : undefined} className="flex flex-col gap-3">
+        {titled ? (
+          <h2 id={`${id}-head`} className="text-h3 font-bold tracking-[-0.01em] text-fg">
+            Add a client
+          </h2>
+        ) : null}
         <PlanLimitNotice
           quota="client"
           message={limitLine ?? "The plan's client limit is reached."}
@@ -119,10 +124,12 @@ export function AddClient({
   }
 
   return (
-    <section aria-labelledby={`${id}-head`} className="flex flex-col gap-3">
-      <h2 id={`${id}-head`} className="text-h3 font-bold tracking-[-0.01em] text-fg">
-        Add a client
-      </h2>
+    <section aria-labelledby={titled ? `${id}-head` : undefined} className="flex flex-col gap-3">
+      {titled ? (
+        <h2 id={`${id}-head`} className="text-h3 font-bold tracking-[-0.01em] text-fg">
+          Add a client
+        </h2>
+      ) : null}
       <form onSubmit={submit} className="flex flex-col gap-3">
         <Field label="Client name" hint="The company, as you would name it to a colleague.">
           <Input
@@ -160,7 +167,7 @@ export function AddClient({
           <p role="status" className="flex items-baseline gap-2 text-ui text-fg-2">
             <span aria-hidden className="block size-2 shrink-0 translate-y-[-1px] bg-ok" />
             <span>
-              <span className="font-semibold text-ok">{done} added.</span> Its domains go in below.
+              <span className="font-semibold text-ok">{done} added.</span> Its domains go in the form below.
             </span>
           </p>
         ) : null}
@@ -217,8 +224,10 @@ export const AddDomains = forwardRef<
     onTarget: (id: string) => void;
     /** Set when the plan's active-domain limit is reached: the sentence saying so, in place of the form. */
     domainLimit?: string | null;
+    /** False inside a dialog, whose own title already names the form. */
+    titled?: boolean;
   }
->(function AddDomains({ organizationId, clients, target, onTarget, domainLimit = null }, inputRef) {
+>(function AddDomains({ organizationId, clients, target, onTarget, domainLimit = null, titled = true }, inputRef) {
   const router = useRouter();
   const id = useId();
   const [mode, setMode] = useState<"single" | "bulk">("single");
@@ -271,11 +280,13 @@ export const AddDomains = forwardRef<
     router.refresh();
   }
 
+  const heading = titled ? <h2 className="text-h3 font-bold tracking-[-0.01em] text-fg">Add domains</h2> : null;
+
   if (clients.length === 0) {
     return (
       <section className="flex flex-col gap-2">
-        <h2 className="text-h3 font-bold tracking-[-0.01em] text-fg">Add domains</h2>
-        <p className="text-ui text-fg-3">Domains live inside a client. Add the client first, above.</p>
+        {heading}
+        <p className="text-ui text-fg-3">Domains live inside a client. Add the client first.</p>
       </section>
     );
   }
@@ -286,7 +297,7 @@ export const AddDomains = forwardRef<
     // with the notice hid which rows were refused and the records to publish.
     return (
       <section className="flex flex-col gap-3">
-        <h2 className="text-h3 font-bold tracking-[-0.01em] text-fg">Add domains</h2>
+        {heading}
         <PlanLimitNotice
           quota="activeDomain"
           message={domainLimit}
@@ -298,11 +309,13 @@ export const AddDomains = forwardRef<
   }
 
   return (
-    <section aria-labelledby={`${id}-head`} className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id={`${id}-head`} className="text-h3 font-bold tracking-[-0.01em] text-fg">
-          Add domains
-        </h2>
+    <section aria-labelledby={titled ? `${id}-head` : undefined} className="flex flex-col gap-3">
+      <div className={clsx("flex flex-wrap items-center gap-2", titled ? "justify-between" : "justify-start")}>
+        {titled ? (
+          <h2 id={`${id}-head`} className="text-h3 font-bold tracking-[-0.01em] text-fg">
+            Add domains
+          </h2>
+        ) : null}
         {/* The shared Segmented control, drawn here because each option carries a test id. */}
         <fieldset className="inline-flex rounded-full border border-rule-2 bg-paper p-[3px]">
           <legend className="sr-only">How many domains</legend>

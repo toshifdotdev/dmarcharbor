@@ -109,9 +109,12 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
 
 // ─── workspaces ───────────────────────────────────────────────────────────────
 
-export function listWorkspaces(): Promise<WorkspaceSummary[]> {
-  return apiFetch<WorkspaceSummary[]>("/api/workspaces");
-}
+/**
+ * Once per server request: the page, the shell and settingsContext all ask,
+ * and each used to cost the API a read (and a share of the per-address rate
+ * limit). React's cache() is per request, so a new page view reads it fresh.
+ */
+export const listWorkspaces = cache((): Promise<WorkspaceSummary[]> => apiFetch<WorkspaceSummary[]>("/api/workspaces"));
 
 /**
  * The signed-in user's own id, or null when there is no session.

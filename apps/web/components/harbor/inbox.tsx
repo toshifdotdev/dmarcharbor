@@ -43,6 +43,11 @@ import { Checkbox } from "@/components/ui/choice";
 import { Field, Input, Segmented, Select } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
 import { LoadingState } from "@/components/ui/states";
+import { Sliders } from "@/components/ui/icons";
+import { Composer, ComposerAction } from "./form-composer";
+
+const PREFS_HASH = "#preferences";
+const PREFS_TRIGGER = "header-preferences";
 
 const POLL_MS = 60_000;
 
@@ -274,8 +279,19 @@ export function Inbox() {
         )}
       </section>
 
+      {/* Beside the inbox from lg; below lg the header's Preferences opens
+          the same form in a dialog instead of after the whole inbox. */}
       <aside className="self-start lg:sticky lg:top-[104px]">
-        <Preferences />
+        <Composer
+          hash={PREFS_HASH}
+          triggerId={PREFS_TRIGGER}
+          title="How you are emailed"
+          testId="prefs-dialog"
+          inlineTestId="prefs-inline"
+          firstField="pref-email-alerts"
+          toastTitle="Preferences saved"
+          renderForm={({ inDialog, onCreated }) => <Preferences titled={!inDialog} onSaved={onCreated} />}
+        />
       </aside>
     </div>
   );
@@ -366,7 +382,16 @@ function zones(): string[] {
   }
 }
 
-function Preferences() {
+/** The header's Preferences: beside the title, so nobody scrolls past the inbox to reach them. */
+export function PreferencesAction() {
+  return (
+    <ComposerAction hash={PREFS_HASH} testId={PREFS_TRIGGER} variant="secondary" icon={<Sliders size={13} />}>
+      Preferences
+    </ComposerAction>
+  );
+}
+
+function Preferences({ titled = true, onSaved }: { titled?: boolean; onSaved?: (body: string) => void }) {
   const [me, setMe] = useState<Me | null>(null);
   const [saved, setSaved] = useState<NotificationPreference | null>(null);
   const [draft, setDraft] = useState<NotificationPreference | null>(null);
@@ -416,17 +441,21 @@ function Preferences() {
     setSaved(res.data);
     setDraft(res.data);
     setDone(true);
+    // In the dialog, a save closes it and says so; in the page, "Saved." stays beside the button.
+    onSaved?.("Email alerts follow your new settings from the next one.");
   }
 
   const browserZone = typeof Intl !== "undefined" ? Intl.DateTimeFormat().resolvedOptions().timeZone : null;
 
   return (
-    <section aria-labelledby="prefs-head" className="flex flex-col gap-3">
+    <section aria-labelledby={titled ? "prefs-head" : undefined} aria-label={titled ? undefined : "How you are emailed"} className="flex flex-col gap-3">
       <div>
-        <h2 id="prefs-head" className="display text-h3 text-fg">
-          How you are emailed
-        </h2>
-        <p className="mt-1 text-meta text-fg-3">
+        {titled ? (
+          <h2 id="prefs-head" className="display text-h3 text-fg">
+            How you are emailed
+          </h2>
+        ) : null}
+        <p className={clsx("text-meta text-fg-3", titled && "mt-1")}>
           {me ? (
             <>
               For <span className="data text-fg-2">{me.email}</span>, across every workspace you belong to. These apply to
@@ -452,6 +481,7 @@ function Preferences() {
           <Checkbox
             checked={draft.emailAlerts}
             onChange={(e) => setDraft({ ...draft, emailAlerts: e.target.checked })}
+            data-testid="pref-email-alerts"
             label="Email me alerts"
             hint="Off means alert emails are not sent to you at all."
           />
@@ -509,7 +539,7 @@ function Preferences() {
             </button>
           ) : null}
           <div className="flex items-center gap-3">
-            <Button type="submit" variant="primary" busy={busy} busyLabel="Saving" disabled={!dirty || quietHalf}>
+            <Button type="submit" variant="primary" busy={busy} busyLabel="Saving" disabled={!dirty || quietHalf} data-testid="pref-save">
               Save preferences
             </Button>
             {done && !dirty ? <span role="status" className="text-meta font-semibold text-ok">Saved.</span> : null}

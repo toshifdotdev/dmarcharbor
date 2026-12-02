@@ -6,9 +6,12 @@ import { eventState, isMetric, minutesLabel, nextReminderAt, valueWithUnit } fro
 import { featureOf, includedFrom } from "@/lib/entitlements";
 import { instantLabel } from "@/lib/instant";
 import { resolveActiveWorkspace } from "@/lib/session";
+import { strongestRole } from "@/lib/settings-map";
+import { canUpdateReports } from "@/lib/report-roles";
 import type { AlertEventRow, AlertRuleRow, WorkspaceMemberRow } from "@/lib/types";
 import { AlertActivity } from "@/components/harbor/alert-activity";
 import { AlertEvents, type EventView } from "@/components/harbor/alert-events";
+import { AlertRuleComposer, NewAlertRuleAction } from "@/components/harbor/alert-rule-composer";
 import { AlertRuleForm, type MemberChoice } from "@/components/harbor/alert-rule-form";
 import { AlertRules, type RuleView } from "@/components/harbor/alert-rules";
 import { AppShell } from "@/components/harbor/app-shell";
@@ -67,6 +70,12 @@ export default async function AlertsPage() {
 
   const alerting = featureOf(entitlements, "alerts.email");
   const spoofing = featureOf(entitlements, "alerts.spoofing");
+  // Creating, changing and deleting rules is report:update in the API
+  // (alert.routes.ts): owner, admin and analyst. A viewer reads and
+  // acknowledges only. An unread roster offers the controls, as the rest of
+  // the console does; the API still decides.
+  const myRole = me && members ? strongestRole(members.find((m) => (m.userId ?? m.user?.id) === me.id)?.role) : null;
+  const canWriteRules = canUpdateReports(myRole);
   const memberChoices = (members ?? []).map(memberChoice);
   const memberName = new Map(memberChoices.map((m) => [m.userId, m.label]));
   const ruleById = new Map<string, AlertRuleRow>((rules?.items ?? []).map((r) => [r.id, r]));
@@ -126,6 +135,19 @@ export default async function AlertsPage() {
   const allDomains = (clients ?? []).flatMap((c) => c.domains);
   const watchedIds = new Set(ruleViews.filter((r) => r.enabled).map((r) => r.domainId));
   const unwatched = allDomains.filter((d) => !watchedIds.has(d.id)).map((d) => d.name);
+  // The header's New alert rule, offered only where the form can be used: a
+  // role that may write rules, a plan that is not known to lack alerting, the
+  // domains and members the form offers, and at least one domain to watch.
+  const canCreate =
+    canWriteRules && alerting !== false && clients !== null && members !== null && domainGroups.length > 0;
+  const formProps = {
+    organizationId: active.id,
+    domainGroups,
+    members: memberChoices,
+    defaultRecipient: me?.id ?? memberChoices[0]?.userId ?? null,
+    spoofing,
+    spoofingFrom: includedFrom(catalog, "alerts.spoofing"),
+  };
 
   return (
     <AppShell workspaces={workspaces} activeWorkspace={active} trail={[{ label: "Alerts" }]}>
@@ -155,7 +177,13 @@ export default async function AlertsPage() {
               </>
             ) : null
           }
-          actions={<RefreshButton />}
+          actions={
+            <>
+              {/* First, so on a phone it sits straight under the title, ahead of every event. */}
+              {canCreate ? <NewAlertRuleAction /> : null}
+              <RefreshButton />
+            </>
+          }
         />
 
         {entitlements === null ? <PlanUnknown what="alerting" /> : null}
@@ -181,6 +209,7 @@ export default async function AlertsPage() {
               events={eventViews}
               truncated={events.hasMore}
               watching={enabled > 0}
+              canAcknowledge={canWriteRules}
               />
             </>
           )}
@@ -199,7 +228,10 @@ export default async function AlertsPage() {
                 organizationId={active.id}
                 rules={ruleViews}
                 members={memberChoices}
-                editable={alerting === true}
+                editable={alerting === true && canWriteRules}
+                readOnlyReason={
+                  canWriteRules ? undefined : "Rules are read-only for your role: owners, admins and analysts change them."
+                }
                 unwatched={clients ? unwatched : undefined}
               />
             )}
@@ -217,15 +249,19 @@ export default async function AlertsPage() {
                 what={clients === null ? "the domain list" : "the member list"}
                 detail="The new-rule form needs both to offer domains and recipients."
               />
+            ) : !canWriteRules ? (
+              <section className="flex flex-col gap-2" data-testid="alert-rule-read-only">
+                <h2 className="display text-h3 text-fg">New alert rule</h2>
+                <p className="text-ui text-fg-2">
+                  Owners, admins and analysts create and change alert rules. You are a {myRole}: you can read every event
+                  and rule here.
+                </p>
+              </section>
+            ) : domainGroups.length === 0 ? (
+              // Says so at every width: there is no form to open yet.
+              <AlertRuleForm {...formProps} />
             ) : (
-              <AlertRuleForm
-                organizationId={active.id}
-                domainGroups={domainGroups}
-                members={memberChoices}
-                defaultRecipient={me?.id ?? memberChoices[0]?.userId ?? null}
-                spoofing={spoofing}
-                spoofingFrom={includedFrom(catalog, "alerts.spoofing")}
-              />
+              <AlertRuleComposer {...formProps} />
             )}
           </aside>
         </div>

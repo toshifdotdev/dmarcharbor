@@ -113,7 +113,14 @@ export function recordNotes(
   policy: RolloutPolicy,
   options: { testing: boolean; nonExistentSubdomains: RolloutPolicy | null },
 ): string[] {
-  const notes = [`Create a TXT record on ${domain} at the host _dmarc.${domain}. A domain can have only one: replace any DMARC record already there.`];
+  // A starter record never replaces one that exists: over p=quarantine or
+  // p=reject it would relax the policy and drop every other tag. Only a
+  // record that sets a policy deliberately says to replace the old one.
+  const notes = [
+    policy === 'none'
+      ? `Create a TXT record on ${domain} at the host _dmarc.${domain} if there is no DMARC record there yet. If there is one, keep it and add this record's rua= address to its rua= list instead: replacing it with this p=none record would drop its policy and its other tags.`
+      : `Create a TXT record on ${domain} at the host _dmarc.${domain}. A domain can have only one: replace any DMARC record already there.`,
+  ];
 
   if (policy === 'none') {
     notes.push(
