@@ -14,8 +14,11 @@
  *   FAILED    it was verified before and the record has since gone.
  *
  * The time of the last check is shown, so "I pressed it, did it do anything"
- * has an answer. Test hooks (verify-domain, data-verify-status) are the
- * clickthrough suite's.
+ * has an answer. That time exists only in this view: the API stores a check's
+ * outcome only when it changes the domain's status (verifiedAt on the move to
+ * VERIFIED), so a PENDING answer is not kept. Before a check here the line says
+ * so, or gives the stored confirmation time when there is one. Test hooks
+ * (verify-domain, data-verify-status) are the clickthrough suite's.
  */
 
 import { useRouter } from "next/navigation";
@@ -35,6 +38,8 @@ export function OwnershipCheck({
   onResult,
   refreshOnResult = true,
   showStoredStatus = true,
+  confirmedLabel = null,
+  idleNote = "Not checked from this screen yet",
 }: {
   organizationId: string;
   domainId: string;
@@ -45,6 +50,11 @@ export function OwnershipCheck({
   /** Show the stored "verified" outcome before any check from this screen.
    *  Off where the caller already says the domain is verified beside it. */
   showStoredStatus?: boolean;
+  /** When a check proved ownership, as the API stores it (domain.verifiedAt),
+   *  already formatted on the server. Shown until a check runs here. */
+  confirmedLabel?: string | null;
+  /** What to say before a check runs here, when no stored confirmation applies. */
+  idleNote?: string;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -78,7 +88,13 @@ export function OwnershipCheck({
           {result ? "Check again" : status === "VERIFIED" ? "Re-check DNS" : "Check DNS now"}
         </Button>
         <span className="tnum text-meta text-fg-3" aria-live="polite">
-          {busy ? "Asking public DNS…" : checkedAt ? `Last checked at ${checkedAt}` : "Not checked from this screen yet"}
+          {busy
+            ? "Asking public DNS…"
+            : checkedAt
+              ? `Last checked at ${checkedAt}`
+              : verified && confirmedLabel
+                ? `Ownership confirmed ${confirmedLabel}`
+                : idleNote}
         </span>
       </div>
 

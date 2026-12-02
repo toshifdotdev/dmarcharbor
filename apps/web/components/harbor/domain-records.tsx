@@ -21,13 +21,21 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import type { DmarcRecordDraft, DnsConnectionRow, OnboardingState, TlsRecordView } from "@/lib/types";
+import type { DmarcRecordDraft, DnsConnectionRow, ExistingDmarcRecordUpdate, OnboardingState, TlsRecordView } from "@/lib/types";
 import { DnsHandoff, RecordState, type PublishRecord } from "./dns-handoff";
 import { DnsRecord } from "@/components/ui/copy";
 import type { DnsPublishContext } from "./dns-publish";
 import { OwnershipCheck, type Verification } from "./ownership-check";
 
 type StepStatus = OnboardingState["steps"][number]["status"];
+
+/**
+ * The note under the p=none starter, while no published record is known.
+ * It must not say "replace it": over p=quarantine or p=reject that relaxes
+ * enforcement and drops sp=, adkim=, ruf= and other providers' rua=.
+ */
+export const STARTER_NOTE =
+  "For a domain with no DMARC record yet. p=none only watches: no mail is blocked or quarantined. If this host already has a DMARC record, keep it and its policy: add this rua= address to its rua= list instead of publishing this one.";
 
 export function DomainRecords({
   organizationId,
@@ -44,6 +52,8 @@ export function DomainRecords({
   brand = "DMARC Harbor",
   ownership = null,
   switchRecord = null,
+  confirmedLabel = null,
+  existing = null,
 }: {
   organizationId: string;
   domainId: string;
@@ -67,6 +77,10 @@ export function DomainRecords({
    *  record replaces the fresh p=none suggestion, which would drop the other
    *  service and the current policy. */
   switchRecord?: { host: string; value: string } | null;
+  /** When ownership was proven (onboarding domain.verifiedAt), formatted on the server. */
+  confirmedLabel?: string | null;
+  /** The published record with our address added (onboarding.existingRecord). */
+  existing?: ExistingDmarcRecordUpdate | null;
 }) {
   const [check, setCheck] = useState<Verification | null>(null);
   const publishContext: DnsPublishContext = {
@@ -109,6 +123,30 @@ export function DomainRecords({
       note: "A switch is under way. This keeps the domain's current policy and adds our address beside the other service's. Do not publish a fresh p=none record: it would drop the other service and weaken the policy. The cutover record is on the domain page.",
       testId: "switch-dual-record",
     });
+  } else if (existing) {
+    // A record is already published: the change is our address in its rua=,
+    // nothing else. Never the p=none starter, which over p=quarantine or
+    // p=reject would relax enforcement and drop the other tags.
+    records.push({
+      purpose: existing.alreadyReporting ? "Your DMARC record already reports here" : "Add reporting to your DMARC record",
+      host: existing.host,
+      value: existing.value,
+      note: existing.alreadyReporting ? (
+        "Nothing to change: the record already sends aggregate reports here."
+      ) : (
+        <>
+          The record this domain publishes now, with our address added to rua=.{" "}
+          <span className="font-semibold text-fg-2">
+            {existing.policy ? `p=${existing.policy}` : "The policy"} and every other tag stay exactly as written.
+          </span>{" "}
+          Edit the existing record at this host to this value; do not add a second one or replace it with a p=none
+          starter.
+        </>
+      ),
+      testId: "existing-record-update",
+      publish: { kind: "dmarc_suggested" },
+      status: existing.alreadyReporting ? { word: "Reports here", tone: "ok" } : { word: "Add our address", tone: "todo" },
+    });
   } else if (dmarc) {
     records.push({
       purpose: dmarc.policy === "none" ? "Start receiving DMARC reports" : `Move the DMARC policy to p=${dmarc.policy}`,
@@ -121,7 +159,7 @@ export function DomainRecords({
           this value.
         </span>
       ) : dmarc.policy === "none"
-          ? "p=none only watches: no mail is blocked or quarantined. If a DMARC record already exists at this host, replace it: a domain can have only one."
+          ? STARTER_NOTE
           : dmarc.testing
             ? `Testing mode: receivers are asked to treat mail that fails one step softer than p=${dmarc.policy} while you watch the reports. Replace the record already at this host: a domain can have only one.`
             : `Receivers are asked to ${dmarc.policy === "reject" ? "reject" : "quarantine"} mail that fails. Replace the record already at this host: a domain can have only one.`,
@@ -180,6 +218,8 @@ export function DomainRecords({
           verified={verified}
           onResult={setCheck}
           showStoredStatus={false}
+          confirmedLabel={confirmedLabel}
+          idleNote="Not checked on this page yet. A check that finds nothing is not stored."
         />
       </section>
 
@@ -193,6 +233,19 @@ export function DomainRecords({
         </p>
       )}
 
+      {existing && !switchRecord && !existing.alreadyReporting ? (
+        <div className="flex flex-col gap-2">
+          <p className="text-ui font-bold text-fg">The record there now</p>
+          <p className="max-w-[80ch] text-ui text-fg-2">As the last DNS check read it. Only rua= differs from the value above.</p>
+          <code
+            className="data block max-w-[80ch] rounded-ctl border border-rule bg-paper-3 px-3 py-1.5 text-meta text-fg [overflow-wrap:anywhere]"
+            data-testid="existing-record-current"
+          >
+            {existing.current}
+          </code>
+        </div>
+      ) : null}
+
       {dmarc && !switchRecord ? (
         <div className="flex flex-col gap-5">
           <p className="max-w-[76ch] text-ui text-fg-2">
@@ -203,7 +256,9 @@ export function DomainRecords({
             from the domain&apos;s Reporting and setup tab.
           </p>
 
-          {dmarc.notes.length > 0 ? (
+          {/* The starter's notes describe a fresh p=none record: not shown
+              when the change is to a record that already exists. */}
+          {!existing && dmarc.notes.length > 0 ? (
             <div>
               <p className="pb-2 text-ui font-bold text-fg">About this DMARC record</p>
               <ul className="flex max-w-[80ch] flex-col gap-1.5 text-ui text-fg-2">

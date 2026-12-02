@@ -65,12 +65,36 @@ export function CopyButton({
   );
 }
 
+/**
+ * The value with line-break opportunities after the dots and @ of names and
+ * addresses, so a long host or address wraps between its labels rather than
+ * mid-word, and a tag such as "rua=mailto:" stays whole. <wbr> adds no
+ * characters: the text, a selection and the copy are the value exactly. A
+ * part longer than the line still wraps anywhere.
+ */
+function Breakable({ value }: { value: string }) {
+  const parts = value.split(/(?<=[.@])/);
+  return (
+    <>
+      {parts.map((part, i) => (
+        <span key={i}>
+          {part}
+          {i < parts.length - 1 ? <wbr /> : null}
+        </span>
+      ))}
+    </>
+  );
+}
+
 /** One value an operator must reproduce exactly, with its copy control. */
 export function CopyValue({ value, label, className }: { value: string; label: string; className?: string }) {
   return (
     <div data-copy-scope className={clsx("flex items-start gap-2 rounded-ctl border border-rule bg-paper-3 py-1.5 pl-3 pr-1.5", className)}>
-      <code data-copy-value className="data min-w-0 flex-1 break-all pt-[3px] text-meta text-fg">
-        {value}
+      {/* Wraps at the spaces between tags first, then at <wbr>, and only then
+          anywhere: "rua=mailto:…; ruf=mailto:…" no longer breaks inside
+          "mailto". The text keeps its spaces, so the copy is unchanged. */}
+      <code data-copy-value className="data min-w-0 flex-1 whitespace-pre-wrap pt-[3px] text-meta text-fg [overflow-wrap:anywhere]">
+        <Breakable value={value} />
       </code>
       <CopyButton value={value} label={`Copy ${label}`} />
     </div>
@@ -101,12 +125,15 @@ export function DnsRecord({
 }) {
   const relative =
     zone && host.toLowerCase().endsWith(`.${zone.toLowerCase()}`) ? host.slice(0, -(zone.length + 1)) : null;
+  // Below 28rem of its own width (a phone) each label sits above its value,
+  // so a long value gets the whole width instead of a third of it.
+  const label = "legend py-2 @max-[28rem]:border-b-0 @max-[28rem]:pb-0";
   return (
-    <section data-testid={testId} className="border-y border-rule">
-      <dl className="grid grid-cols-[72px_minmax(0,1fr)] gap-x-4">
-        <dt className="legend border-b border-rule py-2">Type</dt>
-        <dd className="data border-b border-rule py-2 text-meta font-semibold text-fg">{type}</dd>
-        <dt className="legend border-b border-rule py-2">Host</dt>
+    <section data-testid={testId} className="@container border-y border-rule">
+      <dl className="grid grid-cols-[72px_minmax(0,1fr)] gap-x-4 @max-[28rem]:grid-cols-1">
+        <dt className={`${label} border-b border-rule`}>Type</dt>
+        <dd className="data border-b border-rule py-2 text-meta font-semibold text-fg @max-[28rem]:pt-0.5">{type}</dd>
+        <dt className={`${label} border-b border-rule`}>Host</dt>
         <dd className="border-b border-rule py-1.5">
           <CopyValue value={host} label={`${type} host`} />
           {relative ? (
@@ -115,7 +142,7 @@ export function DnsRecord({
             </p>
           ) : null}
         </dd>
-        <dt className="legend py-2">Value</dt>
+        <dt className={label}>Value</dt>
         <dd className="py-1.5">
           <CopyValue value={value} label={`${type} value`} />
         </dd>
