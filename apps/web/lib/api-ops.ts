@@ -12,6 +12,7 @@
  * lib/api.ts::getAllDomainSignals when the bulk endpoint lands.
  */
 
+import { cache } from "react";
 import { API_BASE, apiFetch } from "./api-fetch";
 import { readBody } from "./api";
 import { sessionCookieHeader } from "./session-cookie";
@@ -135,9 +136,7 @@ async function opsFetch<T>(path: string, init?: RequestInit): Promise<T> {
 
 /** GET /api/me/security — account level, deliberately not workspace scoped so
  *  the workspace MFA gate can never make the page that fixes it unreachable. */
-export function getMySecurity(): Promise<MySecurity> {
-  return opsFetch<MySecurity>("/api/me/security");
-}
+export const getMySecurity = cache((): Promise<MySecurity> => opsFetch<MySecurity>("/api/me/security"));
 
 /** GET /api/workspaces/:id/security — the workspace requirement and how many
  *  non-portal members still have to enrol. */
@@ -145,13 +144,11 @@ export function getWorkspaceSecurity(organizationId: string): Promise<WorkspaceS
   return opsFetch<WorkspaceSecurity>(`/api/workspaces/${organizationId}/security`);
 }
 
-export function getWorkspaceEntitlements(
-  organizationId: string,
-): Promise<ResolvedEntitlements> {
-  return opsFetch<ResolvedEntitlements>(
-    `/api/workspaces/${organizationId}/entitlements`,
-  );
-}
+/** Once per server request (React cache): a page and the parts it renders may each ask. */
+export const getWorkspaceEntitlements = cache(
+  (organizationId: string): Promise<ResolvedEntitlements> =>
+    opsFetch<ResolvedEntitlements>(`/api/workspaces/${organizationId}/entitlements`),
+);
 
 /** GET /mailbox-compliance — Gmail, Yahoo and Outlook requirements from evidence already held. */
 export function getMailboxCompliance(
@@ -1019,21 +1016,22 @@ export function listWorkspaceMembers(
  * it blocks workspace requests, this read is what tells the reader there is
  * something to accept instead of leaving them at a 409 with no explanation.
  */
-export function getDpaAcceptance(
-  organizationId: string,
-): Promise<{
-  accepted: boolean;
-  version: string | null;
-  currentVersion: string;
-  requiresReconsent: boolean;
-}> {
-  return opsFetch<{
+export const getDpaAcceptance = cache(
+  (
+    organizationId: string,
+  ): Promise<{
     accepted: boolean;
     version: string | null;
     currentVersion: string;
     requiresReconsent: boolean;
-  }>(`/api/workspaces/${organizationId}/dpa-acceptance`);
-}
+  }> =>
+    opsFetch<{
+      accepted: boolean;
+      version: string | null;
+      currentVersion: string;
+      requiresReconsent: boolean;
+    }>(`/api/workspaces/${organizationId}/dpa-acceptance`),
+);
 
 /** GET /api/auth/organization/list-invitations — the pending invitations for
  *  a workspace, straight from the organization plugin that created them. */
