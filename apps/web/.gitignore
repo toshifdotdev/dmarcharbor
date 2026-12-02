@@ -1,6 +1,7 @@
 node_modules/
 .next/
 .next-verify/
+.next-preview/
 out/
 build/
 .DS_Store
