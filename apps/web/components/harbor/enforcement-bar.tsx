@@ -54,11 +54,14 @@ export function EnforcementBar({
   policies,
   className,
   thin,
+  still = false,
 }: {
   policies: Array<string | null>;
   className?: string;
   /** 6px for a row in a list; 14px otherwise. */
   thin?: boolean;
+  /** Render the finished bar only, with no draw-in on view (Portfolio). */
+  still?: boolean;
 }) {
   const counts = enforcementCounts(policies);
   const parts = ENFORCEMENT_STAGES.filter((s) => (counts.get(s.key) ?? 0) > 0);
@@ -71,7 +74,7 @@ export function EnforcementBar({
       data-draw
       className={clsx("flex overflow-hidden rounded-full", thin ? "h-[6px] gap-px" : "h-[14px] gap-[2px]", className)}
     >
-      <DrawOnView />
+      {still ? null : <DrawOnView />}
       {parts.map((s, i) => (
         <span
           key={s.key}

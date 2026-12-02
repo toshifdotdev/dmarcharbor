@@ -45,7 +45,20 @@ function rates(p: TrendPoint): Rate | null {
 
 const pct = (v: number | null) => (v === null ? "not measured" : `${v >= 99.95 ? "100" : v.toFixed(1)}%`);
 
-export function PassRateChart({ points, days = 30, today, subject }: { points: TrendPoint[]; days?: number; today: string; subject: string }) {
+export function PassRateChart({
+  points,
+  days = 30,
+  today,
+  subject,
+  still = false,
+}: {
+  points: TrendPoint[];
+  days?: number;
+  today: string;
+  subject: string;
+  /** Render the finished lines only, with no draw-in on view (Portfolio). */
+  still?: boolean;
+}) {
   const wrap = useRef<HTMLDivElement | null>(null);
   const [width, setWidth] = useState(960);
   const [hover, setHover] = useState<number | null>(null);
@@ -107,7 +120,7 @@ export function PassRateChart({ points, days = 30, today, subject }: { points: T
 
   return (
     <figure className="m-0 flex flex-col gap-2" data-draw data-testid="pass-rate-chart">
-      <DrawOnView />
+      {still ? null : <DrawOnView />}
       <div className="flex min-h-[20px] flex-wrap items-center gap-x-5 gap-y-1 text-meta" aria-hidden>
         {shown ? <span className="tnum font-semibold text-fg">{dayLabel(shown.date)}</span> : null}
         {shown && !shown.r ? (

@@ -27,6 +27,15 @@
  * Every value arrives computed by the server page (ages, labels, rates), so no
  * clock is read during render and hydration cannot disagree with the HTML.
  * Every tbody row is a domain row: the test suite clicks the first one.
+ *
+ * The layout follows the list's own width, not the window's (the Clients book
+ * does the same): the section is a container, so opening or collapsing the
+ * sidebar can change it. The widest is the full table; narrower, a compact
+ * table of the six columns a technician triages by (posture, domain with its
+ * reason, client, policy, failed DMARC, last report); narrower still, each row
+ * stacks. Nothing ever scrolls sideways. Hidden figures stay in the markup,
+ * and the domain page has them all. Wherever a column head is hidden, the
+ * Sort select offers its sort. The widths are set at the return below.
  */
 
 import Link from "next/link";
@@ -36,8 +45,8 @@ import { clsx } from "clsx";
 import { POSTURE_META, POSTURE_ORDER, type Posture } from "@/lib/posture";
 import { domainHref } from "@/lib/route-hrefs";
 import { PostureBadge, PostureMark } from "@/components/ui/badge";
-import { Segmented, SearchInput } from "@/components/ui/field";
-import { Nil, Table, TBody, Td, TEmptyRow, Th, THead, Tr } from "@/components/ui/table";
+import { Segmented, SearchInput, Select } from "@/components/ui/field";
+import { Nil, Table, Td, Th, Tr } from "@/components/ui/table";
 import type { PolicyStep, TrendPoint } from "@/lib/types";
 import { MiniTrend } from "./mini-trend";
 import { PolicyStrip, policyStage } from "./policy-strip";
@@ -71,6 +80,25 @@ const FILTER_GROUPS: Posture[][] = [["block", "unverified"], ["stale", "unmeasur
 
 type SortKey = "posture" | "domain" | "client" | "policy" | "messages" | "failed" | "spf" | "dkim" | "lastReport";
 type View = "priority" | "client";
+
+/** Columns where the larger figure is the one to see first. */
+const defaultDesc = (key: SortKey) => key === "messages" || key === "failed" || key === "policy";
+
+/**
+ * The stacked layout's sort choices, the same keys as the column heads. Each
+ * names its direction; the current key shows the direction it is sorted in.
+ */
+const SORT_LABELS: Record<SortKey, [asc: string, desc: string]> = {
+  posture: ["Priority", "Priority, reversed"],
+  domain: ["Domain, A to Z", "Domain, Z to A"],
+  client: ["Client, A to Z", "Client, Z to A"],
+  policy: ["Policy, weakest first", "Policy, strongest first"],
+  messages: ["Messages, fewest first", "Messages, most first"],
+  failed: ["Failed DMARC, fewest first", "Failed DMARC, most first"],
+  spf: ["SPF pass rate, lowest first", "SPF pass rate, highest first"],
+  dkim: ["DKIM pass rate, lowest first", "DKIM pass rate, highest first"],
+  lastReport: ["Last report, newest first", "Last report, oldest first"],
+};
 
 const fmt = (n: number) => n.toLocaleString("en-GB");
 /** The API sends pass rates as percentages already (0–100, two decimals). */
@@ -152,9 +180,7 @@ export function PortfolioBoard({
   }, [rows, filter, query, sort, view]);
 
   function toggle(key: SortKey) {
-    setSort((s) =>
-      s.key === key ? { key, desc: !s.desc } : { key, desc: key === "messages" || key === "failed" || key === "policy" },
-    );
+    setSort((s) => (s.key === key ? { key, desc: !s.desc } : { key, desc: defaultDesc(key) }));
   }
   const dir = (key: SortKey) => (sort.key === key ? (sort.desc ? "desc" : "asc") : false) as "asc" | "desc" | false;
 
@@ -168,7 +194,19 @@ export function PortfolioBoard({
   const filtered = filter !== "all" || query.trim() !== "";
 
   return (
-    <section aria-labelledby="domains-head" className="flex flex-col gap-4">
+    // Three layouts, chosen by the list's own width (this section is the
+    // container). The table is laid out fixed: every column but Domain has its
+    // width, and Domain takes what is left, never less than DOMAIN_MIN (240px,
+    // an ordinary 25-character name on one line).
+    //   full     from 86rem (1376px): eleven columns, 1132px + DOMAIN_MIN
+    //   compact  55rem to 86rem: Posture, Domain, Client, Policy, Failed
+    //            DMARC and Last report, 640px + DOMAIN_MIN = 880px (55rem)
+    //   stacked  below 55rem: each row stacks (domain, posture and reason,
+    //            client and policy)
+    // Tailwind needs literal values, so every `@max-[86rem]` is COMPACT_BELOW
+    // and every `@max-[55rem]` is STACK_BELOW. Change them together with the
+    // column widths in the thead.
+    <section aria-labelledby="domains-head" className="@container flex flex-col gap-4">
       <h2 id="domains-head" className="sr-only">
         Domains
       </h2>
@@ -218,42 +256,72 @@ export function PortfolioBoard({
               { value: "client", label: "By client" },
             ]}
           />
+          {/* Below the full table some column heads are hidden (all of them when
+              stacked), so every sort the full table offers is a choice here. */}
+          <label className="hidden items-center gap-2 @max-[86rem]:flex">
+            <span className="legend">Sort</span>
+            <Select
+              value={`${sort.key}:${sort.desc ? "desc" : "asc"}`}
+              onChange={(e) => {
+                const [key, d] = e.target.value.split(":") as [SortKey, "asc" | "desc"];
+                setSort({ key, desc: d === "desc" });
+              }}
+              data-testid="portfolio-sort"
+            >
+              {(Object.keys(SORT_LABELS) as SortKey[]).flatMap((key) => {
+                const [asc, desc] = SORT_LABELS[key];
+                // The direction a column head would choose first is listed first.
+                const pair = [
+                  { d: "asc", label: asc },
+                  { d: "desc", label: desc },
+                ];
+                return (defaultDesc(key) ? pair.reverse() : pair).map((o) => (
+                  <option key={`${key}:${o.d}`} value={`${key}:${o.d}`}>
+                    {o.label}
+                  </option>
+                ));
+              })}
+            </Select>
+          </label>
         </div>
       </div>
 
-      <Table caption="Domains in this workspace with their measured posture" minWidth={1180}>
-        <THead>
+      {/* No minWidth: each layout fits its range, so the table never needs
+          its own sideways scroll. The widths below are the fixed layout's
+          columns; Domain has none and takes the rest. */}
+      <Table caption="Domains in this workspace with their measured posture" className="table-fixed @max-[55rem]:block">
+        <thead className="border-b border-rule-2 @max-[55rem]:hidden">
           <tr>
             <Th className="w-[124px]" sort={{ dir: dir("posture"), onToggle: () => toggle("posture") }}>
               Posture
             </Th>
             <Th sort={{ dir: dir("domain"), onToggle: () => toggle("domain") }}>Domain</Th>
-            <Th className="w-[168px]" sort={{ dir: dir("client"), onToggle: () => toggle("client") }}>
+            <Th className="w-[168px] @max-[86rem]:w-[152px]" sort={{ dir: dir("client"), onToggle: () => toggle("client") }}>
               Client
             </Th>
             <Th className="w-[140px]" sort={{ dir: dir("policy"), onToggle: () => toggle("policy") }}>
               Policy
             </Th>
-            <Th className="w-[140px]">Last 30 days</Th>
-            <Th numeric className="w-[96px]" sort={{ dir: dir("messages"), onToggle: () => toggle("messages") }}>
+            <Th className="w-[140px] @max-[86rem]:hidden">Last 30 days</Th>
+            <Th numeric className="w-[96px] @max-[86rem]:hidden" sort={{ dir: dir("messages"), onToggle: () => toggle("messages") }}>
               Messages
             </Th>
-            <Th numeric className="w-[112px]" sort={{ dir: dir("failed"), onToggle: () => toggle("failed") }}>
+            <Th numeric className="w-[120px]" sort={{ dir: dir("failed"), onToggle: () => toggle("failed") }}>
               Failed DMARC
             </Th>
-            <Th numeric className="w-[72px]" sort={{ dir: dir("spf"), onToggle: () => toggle("spf") }}>
+            <Th numeric className="w-[72px] @max-[86rem]:hidden" sort={{ dir: dir("spf"), onToggle: () => toggle("spf") }}>
               SPF
             </Th>
-            <Th numeric className="w-[72px]" sort={{ dir: dir("dkim"), onToggle: () => toggle("dkim") }}>
+            <Th numeric className="w-[72px] @max-[86rem]:hidden" sort={{ dir: dir("dkim"), onToggle: () => toggle("dkim") }}>
               DKIM
             </Th>
             <Th numeric className="w-[104px]" sort={{ dir: dir("lastReport"), onToggle: () => toggle("lastReport") }}>
               Last report
             </Th>
-            <Th className="w-[96px]">Ownership</Th>
+            <Th className="w-[96px] @max-[86rem]:hidden">Ownership</Th>
           </tr>
-        </THead>
-        <TBody>
+        </thead>
+        <tbody className="[&>tr:last-child]:border-b-0 @max-[55rem]:block">
           {shown.map((r, i) => {
             const firstOfClient = view === "client" && (i === 0 || shown[i - 1].clientName !== r.clientName);
             const has = measured(r);
@@ -265,22 +333,25 @@ export function PortfolioBoard({
                 interactive
                 onClick={(e) => openRow(e, r.slug)}
                 tone={r.posture === "block" ? "fail" : r.posture === "unverified" ? "warn" : r.posture === "stale" ? "void" : undefined}
-                className={clsx(firstOfClient && i > 0 && "border-t border-t-fg-4")}
+                className={clsx(
+                  firstOfClient && i > 0 && "border-t border-t-fg-4",
+                  // Stacked: the domain on its own line, then posture and
+                  // reason, then client and policy side by side.
+                  "@max-[55rem]:flex @max-[55rem]:flex-wrap @max-[55rem]:items-center @max-[55rem]:gap-x-5 @max-[55rem]:gap-y-1.5 @max-[55rem]:py-2.5 @max-[55rem]:pl-3 @max-[55rem]:pr-2",
+                )}
               >
-                <Td className="whitespace-nowrap pl-3">
-                  {r.posture ? (
-                    <PostureBadge posture={r.posture} reason={r.reason ?? undefined} />
-                  ) : (
-                    <span
-                      className="text-ui font-semibold text-fg-3"
-                      title="The measurement for this domain could not be read just now. It has no posture until it can be."
-                    >
-                      Not read
-                    </span>
-                  )}
+                <Td className="whitespace-nowrap pl-3 @max-[55rem]:hidden">
+                  <PostureWord row={r} />
                 </Td>
-                <Td className="max-w-[360px]">
-                  <Link href={domainHref(r.slug)} className="data block truncate text-ui font-semibold text-fg hover:text-act hover:underline">
+                <Td className="@max-[55rem]:block @max-[55rem]:basis-full @max-[55rem]:p-0">
+                  {/* A long name wraps rather than being cut, in every layout:
+                      first at its hyphens, and anywhere only when one part is
+                      longer than the line. contain:inline-size keeps the text
+                      from widening the column past what the layout gave it. */}
+                  <Link
+                    href={domainHref(r.slug)}
+                    className="data block text-ui font-semibold text-fg [contain:inline-size] [overflow-wrap:anywhere] hover:text-act hover:underline @max-[55rem]:py-1"
+                  >
                     {r.domain}
                   </Link>
                   {r.monitoringPaused ? (
@@ -289,23 +360,37 @@ export function PortfolioBoard({
                       Paused
                     </span>
                   ) : null}
-                  <span className="mt-0.5 block truncate text-meta text-fg-3" title={r.reason ?? undefined}>
-                    {r.reason ?? "measurement unavailable: no posture is claimed"}
+                  <span className="mt-0.5 block @max-[55rem]:flex @max-[55rem]:flex-wrap @max-[55rem]:items-baseline @max-[55rem]:gap-x-2.5 @max-[55rem]:gap-y-0.5">
+                    {/* The posture column is hidden when stacked; its word leads the reason instead. */}
+                    <span className="hidden @max-[55rem]:inline-flex">
+                      <PostureWord row={r} />
+                    </span>
+                    <span
+                      className="block text-meta text-fg-3 [contain:inline-size] [overflow-wrap:anywhere] @max-[55rem]:inline @max-[55rem]:min-w-0 @max-[55rem]:[contain:none] @max-[55rem]:whitespace-normal @max-[55rem]:[overflow-wrap:anywhere]"
+                      title={r.reason ?? undefined}
+                    >
+                      {r.reason ?? "measurement unavailable: no posture is claimed"}
+                    </span>
                   </span>
                 </Td>
-                <Td className="max-w-[168px] truncate whitespace-nowrap" title={r.clientName}>
+                <Td
+                  className="truncate whitespace-nowrap @max-[55rem]:whitespace-normal @max-[55rem]:p-0"
+                  title={r.clientName}
+                >
                   {view === "client" && !firstOfClient ? (
                     <>
-                      <span aria-hidden className="text-fg-4">
+                      {/* A ditto reads down a column; stacked rows have none, so the name shows. */}
+                      <span aria-hidden className="text-fg-4 @max-[55rem]:hidden">
                         〃
                       </span>
-                      <span className="sr-only">{r.clientName}</span>
+                      <span className="sr-only @max-[55rem]:hidden">{r.clientName}</span>
+                      <span className="hidden font-medium text-fg-2 @max-[55rem]:inline">{r.clientName}</span>
                     </>
                   ) : (
                     <span className="font-medium text-fg-2">{r.clientName}</span>
                   )}
                 </Td>
-                <Td>
+                <Td className="@max-[55rem]:p-0">
                   <PolicyStrip
                     policy={r.policy}
                     title={
@@ -317,9 +402,14 @@ export function PortfolioBoard({
                     }
                   />
                 </Td>
-                <Td>{r.trend ? <MiniTrend points={r.trend} today={today} /> : <Nil label="measurement unavailable" />}</Td>
-                <Td numeric>{has && r.messages !== null ? fmt(r.messages) : <Nil label="no messages reported" />}</Td>
-                <Td numeric>
+                {/* Secondary figures: full table only (hidden from 86rem down).
+                    Failed DMARC and Last report stay in the compact table too.
+                    The domain page carries them all. */}
+                <Td className="@max-[86rem]:hidden">{r.trend ? <MiniTrend points={r.trend} today={today} /> : <Nil label="measurement unavailable" />}</Td>
+                <Td numeric className="@max-[86rem]:hidden">
+                  {has && r.messages !== null ? fmt(r.messages) : <Nil label="no messages reported" />}
+                </Td>
+                <Td numeric className="@max-[55rem]:hidden">
                   {!has || r.failed === null ? (
                     <Nil />
                   ) : r.failed === 0 ? (
@@ -335,13 +425,13 @@ export function PortfolioBoard({
                     </>
                   )}
                 </Td>
-                <Td numeric muted>
+                <Td numeric muted className="@max-[86rem]:hidden">
                   {r.spfRate === null ? <Nil /> : pct(r.spfRate)}
                 </Td>
-                <Td numeric muted>
+                <Td numeric muted className="@max-[86rem]:hidden">
                   {r.dkimRate === null ? <Nil /> : pct(r.dkimRate)}
                 </Td>
-                <Td numeric title={r.lastReportLabel ?? "no aggregate report received"}>
+                <Td numeric className="@max-[55rem]:hidden" title={r.lastReportLabel ?? "no aggregate report received"}>
                   {r.lastReportAgeDays === null ? (
                     <span className="text-fg-4">never</span>
                   ) : r.lastReportAgeDays === 0 ? (
@@ -352,30 +442,32 @@ export function PortfolioBoard({
                     </span>
                   )}
                 </Td>
-                <Td>
+                <Td className="@max-[86rem]:hidden">
                   <Ownership status={r.ownership} />
                 </Td>
               </Tr>
             );
           })}
-          {shown.length === 0 ? (
-            <TEmptyRow colSpan={11}>
-              No domain matches {query ? <>&ldquo;{query}&rdquo;</> : "this filter"}
-              {filter !== "all" ? <> with posture {POSTURE_META[filter].label}</> : null}.{" "}
-              <button
-                type="button"
-                className="link"
-                onClick={() => {
-                  setFilter("all");
-                  setQuery("");
-                }}
-              >
-                Clear filters
-              </button>
-            </TEmptyRow>
-          ) : null}
-        </TBody>
+        </tbody>
       </Table>
+      {/* Outside the table: a row spanning eleven columns would add columns to
+          the fixed layout wherever fewer are shown, and squeeze Domain. */}
+      {shown.length === 0 ? (
+        <p className="-mt-4 border-b border-rule px-3 py-10 text-center text-ui text-fg-3" data-testid="portfolio-no-match">
+          No domain matches {query ? <>&ldquo;{query}&rdquo;</> : "this filter"}
+          {filter !== "all" ? <> with posture {POSTURE_META[filter].label}</> : null}.{" "}
+          <button
+            type="button"
+            className="link"
+            onClick={() => {
+              setFilter("all");
+              setQuery("");
+            }}
+          >
+            Clear filters
+          </button>
+        </p>
+      ) : null}
 
       <p className="max-w-[110ch] text-meta text-fg-3">
         Figures are each measured over that domain&rsquo;s own report window. Failed DMARC counts messages where both SPF
@@ -385,6 +477,20 @@ export function PortfolioBoard({
         is ever counted as aligned.
       </p>
     </section>
+  );
+}
+
+/** The row's posture word, or "Not read" when its measurement failed (never a pass). */
+function PostureWord({ row }: { row: BoardRow }) {
+  return row.posture ? (
+    <PostureBadge posture={row.posture} reason={row.reason ?? undefined} />
+  ) : (
+    <span
+      className="whitespace-nowrap text-ui font-semibold text-fg-3"
+      title="The measurement for this domain could not be read just now. It has no posture until it can be."
+    >
+      Not read
+    </span>
   );
 }
 
