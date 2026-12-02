@@ -82,15 +82,15 @@ Invoke-RestMethod -Uri 'https://app.dmarcharbor.example/api/v1/me' -Headers $hea
 
 ### Issuing a key
 
-Keys are issued in the app under Settings, API keys. Only the workspace owner can issue one, because a key acts for the whole workspace. Owners and admins can see the list and revoke keys.
+Keys are issued in the app under Settings, API keys: choose Issue key beside the page title. On a wide screen the form opens in the page, above the list of keys; on a narrow one it opens in a dialog. Only the workspace owner can issue one, because a key acts for the whole workspace. Owners and admins can see the list and revoke keys.
 
 - **Name.** 3 to 80 characters, and unique among the workspace's live keys. Name it after the system that uses it ("HaloPSA sync", "Billing export") so you know what breaks when you revoke it.
-- **Scopes.** `read` calls the read endpoints. `write` calls the endpoints that create or change something. The two are separate: a key with only `write` cannot call a read endpoint. Give a key both if it needs both, and give anything that only reports a `read` key.
-- **Expiry.** 30 days, 90 days, 1 year (the default) or 3 years. An expired key stops working at once. Settings, API keys shows the days left and flags a key with 30 days or fewer.
+- **What it may do.** Read gives the `read` scope, which calls the read endpoints. Change gives the `write` scope, which calls the endpoints that create or change something. In the API the two are separate, and a key with only `write` cannot call a read endpoint, so the form ticks Read for you when you choose Change. Give anything that only reports a Read key.
+- **Stops working after.** 30 days, 90 days, 1 year (the default) or 3 years. An expired key stops working at once. Settings, API keys shows the days left and flags a key with 30 days or fewer.
 
 The full key is shown once, when it is issued, and cannot be shown again. It is stored only as a SHA-256 hash, so nobody at the service can read it back either. Store it in your secret manager straight away.
 
-![Settings, API keys: two live keys named after the systems that hold them, with their scope, last use and expiry, and the form to issue another](/docs-media/api-keys.png "Settings, API keys. Each key is named after the system that holds it, so the list says what breaks when one is revoked. Sample data: an invented workspace and keys.")
+![Settings, API keys: Issue key beside the page title, and two live keys named after the systems that hold them, with what each may do, its last use and its expiry](/docs-media/api-keys.png "Settings, API keys. Each key is named after the system that holds it, so the list says what breaks when one is revoked. Sample data: an invented workspace and keys, issued on a test system.")
 
 A key looks like `dmh_` followed by eight characters, an underscore and a 43-character secret. The first part (for example `dmh_EXAMPLE0`) is the prefix the app shows so you can tell keys apart.
 
