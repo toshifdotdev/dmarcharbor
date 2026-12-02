@@ -9,7 +9,7 @@ import { mayChange } from "@/lib/settings-map";
 import { httpOrigin } from "@/lib/white-label";
 import { PlanUnknown } from "@/components/harbor/plan-refusal";
 import { SettingsFrame } from "@/components/harbor/settings/frame";
-import { PortalBoard, type GrantView } from "@/components/harbor/settings/portal";
+import { GrantPortalAction, PortalBoard, type GrantView } from "@/components/harbor/settings/portal";
 import { ErrorState } from "@/components/ui/states";
 
 export const metadata: Metadata = { title: "Client portal access" };
@@ -42,11 +42,17 @@ export default async function PortalAccessPage() {
     grantedLabel: instantLabel(g.createdAt),
   }));
 
+  // Grant portal access beside the title: the same rule the board's form follows.
+  const canManage = ctx.role === null ? true : mayChange(ctx.role, "admin");
+  const granting = featureOf(entitlements, "portal.client");
+  const offerGrant = clients !== null && access !== null && canManage && granting !== false && clients.length > 0;
+
   return (
     <SettingsFrame
       ctx={ctx}
       section="portal"
       lede="Give a client's own people a read-only view of their domains. The decision is who sees a client's results: each grant is one email address and one client."
+      actions={offerGrant ? <GrantPortalAction /> : undefined}
     >
       {entitlements === null ? <PlanUnknown what="the client portal" /> : null}
       {clients === null || access === null ? (
@@ -56,8 +62,8 @@ export default async function PortalAccessPage() {
           organizationId={ctx.active.id}
           clients={clients.map((c) => ({ id: c.id, name: c.name, domainCount: c.domains.length }))}
           grants={grants}
-          canManage={ctx.role === null ? true : mayChange(ctx.role, "admin")}
-          granting={featureOf(entitlements, "portal.client")}
+          canManage={canManage}
+          granting={granting}
           portalUrl={`${host}/portal`}
         />
       )}

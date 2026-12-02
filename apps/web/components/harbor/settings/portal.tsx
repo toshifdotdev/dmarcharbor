@@ -16,13 +16,14 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState, type FormEvent } from "react";
+import { useMemo, useRef, useState, type FormEvent } from "react";
+import { ComposerAction, usePanelComposer } from "@/components/harbor/form-composer";
 import { deleteAllRevokedPortalAccess, deletePortalAccessRecord, grantPortalAccess, revokePortalAccess } from "@/lib/ops-client";
 import type { FeatureStatus } from "@/lib/entitlements";
 import { ActionRefusal, type ActionError } from "@/components/harbor/plan-refusal";
 import { Button } from "@/components/ui/button";
 import { CopyValue } from "@/components/ui/copy";
-import { ConfirmDialog } from "@/components/ui/dialog";
+import { ConfirmDialog, Dialog } from "@/components/ui/dialog";
 import { Field, Input, Select } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
 import { UpgradeNotice } from "@/components/ui/states";
@@ -38,6 +39,21 @@ export interface GrantView {
   active: boolean;
   firstSeenLabel: string | null;
   grantedLabel: string;
+}
+
+const GRANT_HASH = "#grant-portal-access";
+const GRANT_TRIGGER = "header-grant-portal";
+
+/**
+ * Grant portal access, beside the page title, so it is found before the
+ * explanation and the list. The page offers it only where granting is allowed.
+ */
+export function GrantPortalAction() {
+  return (
+    <ComposerAction hash={GRANT_HASH} testId={GRANT_TRIGGER}>
+      Grant portal access
+    </ComposerAction>
+  );
 }
 
 export function PortalBoard({
@@ -76,6 +92,19 @@ export function PortalBoard({
   }, [grants]);
   const revokedCount = grants.filter((g) => !g.active).length;
 
+  // Grant from the header: an owner or admin, a plan not known to lack the
+  // portal, and a client to grant against.
+  const grantAllowed = canManage && granting !== false && clients.length > 0;
+  const grantPanelRef = useRef<HTMLDivElement | null>(null);
+  const grantComposer = usePanelComposer({
+    hash: GRANT_HASH,
+    triggerId: GRANT_TRIGGER,
+    enabled: grantAllowed,
+    panelRef: grantPanelRef,
+    firstField: "pa-client",
+    dialogTestId: "pa-dialog",
+  });
+
   async function grant(e: FormEvent) {
     e.preventDefault();
     if (busy || !clientId) return;
@@ -91,10 +120,17 @@ export function PortalBoard({
       setError(res.error);
       return;
     }
-    setGranted(res.data.notice ?? `${res.data.email} can now open ${res.data.clientName}'s portal.`);
+    const said = res.data.notice ?? `${res.data.email} can now open ${res.data.clientName}'s portal.`;
     setEmail("");
     setDisplayName("");
     router.refresh();
+    // In the dialog, a grant closes it and says so; the list below shows it.
+    if (grantComposer.open) {
+      grantComposer.close();
+      toast({ title: "Access granted", body: `${said} They get an email saying so.`, tone: "ok" });
+      return;
+    }
+    setGranted(said);
   }
 
   async function revoke() {
@@ -129,6 +165,37 @@ export function PortalBoard({
     }
     toast({ title: res.data.removed === 0 ? "No revoked records to remove" : `${res.data.removed} revoked record${res.data.removed === 1 ? "" : "s"} removed`, tone: "ok" });
     router.refresh();
+  }
+
+  function grantForm() {
+    return (
+              <form onSubmit={grant} className="grid max-w-[720px] gap-4 sm:grid-cols-2">
+                <Field label="Client" className="sm:col-span-2">
+                  <Select value={clientId} onChange={(e) => setClientId(e.target.value)} className="w-full max-w-[420px]" data-testid="pa-client">
+                    {clients.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name} ({c.domainCount} domain{c.domainCount === 1 ? "" : "s"})
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                <Field label="Their email address">
+                  <Input type="email" mono value={email} onChange={(e) => setEmail(e.target.value)} required maxLength={254} autoComplete="off" data-testid="pa-email" />
+                </Field>
+                <Field label="Their name" hint="Optional. Shown to you, not to them.">
+                  <Input value={displayName} onChange={(e) => setDisplayName(e.target.value)} maxLength={120} autoComplete="off" />
+                </Field>
+                <div className="flex flex-col gap-2 sm:col-span-2">
+                  <ActionRefusal error={error} />
+                  {granted ? <Notice tone="ok" title="Access granted">{granted} They get an email saying so.</Notice> : null}
+                  <div>
+                    <Button type="submit" variant="primary" busy={busy} busyLabel="Granting access">
+                      Grant access
+                    </Button>
+                  </div>
+                </div>
+              </form>
+    );
   }
 
   return (
@@ -178,6 +245,7 @@ export function PortalBoard({
         </figcaption>
       </figure>
 
+      <div ref={grantPanelRef} onKeyDown={grantComposer.onPanelKeyDown} className="lg:scroll-mt-[68px]">
       <Panel id="pa-grant" title="Give a contact access" why="Access is held against the email address and covers one client. It starts the first time that address signs in.">
         {!canManage ? (
           <p className="text-ui text-fg-2">An owner or admin can give or revoke access.</p>
@@ -190,34 +258,30 @@ export function PortalBoard({
         ) : clients.length === 0 ? (
           <p className="text-ui text-fg-2">Add a client first: access is given per client.</p>
         ) : (
-          <form onSubmit={grant} className="grid max-w-[720px] gap-4 sm:grid-cols-2">
-            <Field label="Client" className="sm:col-span-2">
-              <Select value={clientId} onChange={(e) => setClientId(e.target.value)} className="w-full max-w-[420px]">
-                {clients.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name} ({c.domainCount} domain{c.domainCount === 1 ? "" : "s"})
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            <Field label="Their email address">
-              <Input type="email" mono value={email} onChange={(e) => setEmail(e.target.value)} required maxLength={254} autoComplete="off" />
-            </Field>
-            <Field label="Their name" hint="Optional. Shown to you, not to them.">
-              <Input value={displayName} onChange={(e) => setDisplayName(e.target.value)} maxLength={120} autoComplete="off" />
-            </Field>
-            <div className="flex flex-col gap-2 sm:col-span-2">
-              <ActionRefusal error={error} />
-              {granted ? <Notice tone="ok" title="Access granted">{granted} They get an email saying so.</Notice> : null}
-              <div>
-                <Button type="submit" variant="primary" busy={busy} busyLabel="Granting access">
-                  Grant access
-                </Button>
-              </div>
+          <>
+            {/* Below lg the form opens in a dialog, from the header action or this button. */}
+            <div className="lg:hidden">
+              <Button variant="secondary" size="sm" onClick={(e) => grantComposer.openFrom(e.currentTarget)} data-testid="pa-open-here">
+                Grant portal access
+              </Button>
             </div>
-          </form>
+            {/* One form in the document at a time, so its fields stay unique. */}
+            <div className="hidden lg:block">{grantComposer.open ? null : grantForm()}</div>
+          </>
         )}
       </Panel>
+      </div>
+
+      {grantAllowed ? (
+        <Dialog open={grantComposer.open} onClose={busy ? () => {} : grantComposer.close} title="Give a contact access" testId="pa-dialog">
+          <div className="flex flex-col gap-3">
+            <p className="text-meta text-fg-3">
+              Access is held against the email address and covers one client. It starts the first time that address signs in.
+            </p>
+            {grantForm()}
+          </div>
+        </Dialog>
+      ) : null}
 
       <Panel
         id="pa-list"
