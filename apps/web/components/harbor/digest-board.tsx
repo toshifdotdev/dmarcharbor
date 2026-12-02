@@ -29,6 +29,7 @@ import { useState } from "react";
 import { clsx } from "clsx";
 import { patchReportDigest, removeReportDigest } from "@/lib/ops-client";
 import { parseRecipients } from "@/lib/digest-schedule";
+import { REPORT_WRITERS } from "@/lib/report-roles";
 import { runAllReportDigests, sendReportDigestNow, type DigestSendResult } from "@/lib/notifications-client";
 import type { ReportDigestRow } from "@/lib/types";
 import { Button } from "@/components/ui/button";
@@ -53,10 +54,18 @@ export function DigestBoard({
   digests,
   forensicsOnPlan,
   onPlan = true,
+  canManage = true,
 }: {
   organizationId: string;
   digests: DigestView[];
   forensicsOnPlan: boolean;
+  /**
+   * Whether this person may change digests (report:update: owner, admin,
+   * analyst; lib/report-roles.ts). False hides Send now, Edit, Delete, Run the
+   * schedule now and the pause switch, which the API refuses a viewer; each
+   * row still says when it goes next, or that it is paused.
+   */
+  canManage?: boolean;
   /**
    * False when the plan no longer includes digests. Digests kept from an
    * earlier plan stay listed, and can be paused or deleted; sending, editing,
@@ -174,14 +183,21 @@ export function DigestBoard({
                   )}
                 >
                   <div className="row-span-4 pt-[1px] xl:row-span-1">
-                    <Switch
-                      checked={d.enabled}
-                      onChange={(next) => toggle(d, next)}
-                      label={`${d.enabled ? "Pause" : "Resume"} the digest for ${d.domain.name}`}
-                      busy={toggling === d.id}
-                      // Off the plan a digest can be paused, never resumed.
-                      disabled={!onPlan && !d.enabled}
-                    />
+                    {canManage ? (
+                      <Switch
+                        checked={d.enabled}
+                        onChange={(next) => toggle(d, next)}
+                        label={`${d.enabled ? "Pause" : "Resume"} the digest for ${d.domain.name}`}
+                        busy={toggling === d.id}
+                        // Off the plan a digest can be paused, never resumed.
+                        disabled={!onPlan && !d.enabled}
+                      />
+                    ) : (
+                      // Read-only: the state as a mark, its word beside the next send.
+                      <span className="flex h-5 items-center" data-testid={`digest-state-${d.id}`} data-enabled={d.enabled ? "true" : "false"}>
+                        <StateMark shape={d.enabled ? "square" : "ring"} tone={d.enabled ? "ok" : "void"} />
+                      </span>
+                    )}
                   </div>
 
                   {/* When it goes, the way a departures board leads with the time. */}
@@ -199,7 +215,11 @@ export function DigestBoard({
                         <span className="tnum text-fg">{d.nextLabel}</span>
                       )}
                     </p>
-                    <p className="tnum mt-0.5 text-meta text-fg-3">{d.lastSentLabel ? `Last sent ${d.lastSentLabel}` : "Not sent yet"}</p>
+                    <p className="tnum mt-0.5 text-meta text-fg-3">
+                      {/* Without the switch, the state is said in words. */}
+                      {!canManage && d.enabled ? <span className="font-semibold text-fg-2">Active · </span> : null}
+                      {d.lastSentLabel ? `Last sent ${d.lastSentLabel}` : "Not sent yet"}
+                    </p>
                   </div>
 
                   <div className="min-w-0">
@@ -224,6 +244,7 @@ export function DigestBoard({
                     ) : null}
                     {rowError?.id === d.id ? <ActionRefusal error={rowError.error} className="mt-2" /> : null}
                   </div>
+                  {canManage ? (
                   <div className="col-start-2 flex flex-wrap items-start gap-1 xl:col-start-auto xl:justify-end">
                     {onPlan ? (
                       <>
@@ -253,12 +274,18 @@ export function DigestBoard({
                       Delete
                     </Button>
                   </div>
+                  ) : null}
                 </li>
               );
             })}
           </ul>
           </div>
-          {onPlan ? (
+          {!canManage ? (
+            <p className="text-meta text-fg-3" data-testid="digests-read-only">
+              {REPORT_WRITERS} send, change, pause and delete digests; you can read the schedule.
+            </p>
+          ) : null}
+          {onPlan && canManage ? (
             <div className="flex flex-wrap items-center gap-3">
               <Button
                 size="sm"

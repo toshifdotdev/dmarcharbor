@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { resolveActiveWorkspace } from "@/lib/session";
 import { AppShell } from "@/components/harbor/app-shell";
-import { Inbox } from "@/components/harbor/inbox";
+import { Inbox, PreferencesAction } from "@/components/harbor/inbox";
 import { PageHeader } from "@/components/harbor/page-header";
 
 export const metadata: Metadata = { title: "Notifications" };
@@ -24,6 +24,7 @@ export default async function NotificationsPage() {
         <PageHeader
           title="Notifications"
           lede="Alerts you receive and their reminders, newest first. They are yours, not the workspace's: marking one read does not acknowledge the alert for anyone else."
+          actions={<PreferencesAction />}
         />
         <Inbox />
       </div>

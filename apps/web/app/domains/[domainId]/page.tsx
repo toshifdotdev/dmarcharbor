@@ -86,7 +86,9 @@ import { Donut } from "@/components/harbor/donut";
 import { PassRateChart } from "@/components/harbor/pass-rate-chart";
 import { PolicyTimeline } from "@/components/harbor/policy-timeline";
 import { Badge, PostureBadge, PostureMark, type Tone } from "@/components/ui/badge";
-import { ButtonLink } from "@/components/ui/button";
+import { buttonClass, ButtonLink } from "@/components/ui/button";
+import { DomainNav, EvidenceLink } from "@/components/harbor/domain-nav";
+import { DOMAIN_ANCHOR_OFFSET } from "@/components/harbor/domain-anchors";
 import { Readout, ReadoutStrip } from "@/components/ui/readout";
 import { ErrorState } from "@/components/ui/states";
 import { Nil, Table, TBody, Td, Th, THead, Tr } from "@/components/ui/table";
@@ -279,6 +281,14 @@ export default async function DomainPage({
       .map((tier) => catalog.plans.find((plan) => plan.tier === tier))
       .find((plan) => plan?.features["dns.spfUsage"])?.label ?? "a paid plan";
   const canEditDomain = role === null || ["owner", "admin", "analyst"].includes(role);
+  const canReviewSenders = role === null || ["owner", "admin", "analyst"].includes(role);
+  // The header's next action, offered only where it is true: a live window
+  // with DMARC failures (Blocking, which a stale or unmeasured domain never
+  // resolves to), a monitored domain (a paused one's next action is the notice's own), and at
+  // least one sender the failures can be traced to. A role that cannot review
+  // is offered the evidence, not a review it cannot save.
+  const failingSenders = insights.senders.filter((sender) => sender.dmarcFailedMessages > 0).length;
+  const showFailedSendersAction = resolved.posture === "block" && !monitoring?.paused && failingSenders > 0;
   const latestSpfScan = scanHistory.rows.find((row) => row.result?.spf) ?? null;
   const currentSpf = latestSpfScan?.result?.spf
     ? {
@@ -342,7 +352,7 @@ export default async function DomainPage({
         { label: insights.domain.name, mono: true },
       ]}
     >
-      <div className="flex flex-col gap-8">
+      <div id="overview" className={`flex flex-col gap-8 ${DOMAIN_ANCHOR_OFFSET}`}>
         <PageHeader
           title={insights.domain.name}
           titleMono
@@ -350,6 +360,7 @@ export default async function DomainPage({
           lede={
             <>
               {meta.meaning} <span className="text-fg-3">{capitalise(resolved.reason)}.</span>
+              {showFailedSendersAction ? <FailedSendersAction count={failingSenders} canReview={canReviewSenders} /> : null}
             </>
           }
           meta={
@@ -392,6 +403,8 @@ export default async function DomainPage({
             </>
           }
         />
+
+        <DomainNav />
 
         {monitoring?.paused ? (
           <MonitoringPausedNotice organizationId={active.id} domainId={id} monitoring={monitoring} canEdit={canEditDomain} />
@@ -522,7 +535,10 @@ export default async function DomainPage({
 
         {dnsUnread ? dnsPanel : null}
 
-        <div>
+        {/* `#senders` selects the Senders tab (Tabs reads the hash) and, with
+            this id, scrolls the tables into view below the sticky app header.
+            The domain nav's jumps scroll here too (`data-domain-evidence`). */}
+        <div id="senders" data-domain-evidence className={DOMAIN_ANCHOR_OFFSET}>
           <section aria-label="Evidence tables" className="min-w-0">
             <Tabs
               label="Evidence"
@@ -661,6 +677,27 @@ function routesMeta(mode: RouteMode, lines: number, messages: number, span: stri
 }
 
 // ─── header pieces ────────────────────────────────────────────────────────────
+
+/**
+ * The next step for a Blocking domain, under the sentence that says why: the
+ * Senders tab, which lists the senders with the most failed DMARC first.
+ *
+ * The link jumps the same way as the domain nav's Senders link (domain-nav.tsx).
+ * A span, because the lede is a paragraph.
+ */
+function FailedSendersAction({ count, canReview }: { count: number; canReview: boolean }) {
+  return (
+    <span className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+      <EvidenceLink tab="senders" className={buttonClass("primary", "sm")} data-testid="domain-next-action">
+        {canReview ? "Review failed senders" : "See failed senders"}
+      </EvidenceLink>
+      <span className="text-meta text-fg-3">
+        <span className="tnum">{fmtVolume(count)}</span> sender{count === 1 ? "" : "s"} failed DMARC, listed first
+        {canReview ? "" : ". Your role can see them but not review them"}
+      </span>
+    </span>
+  );
+}
 
 function MetaItem({ k, children }: { k: string; children: React.ReactNode }) {
   return (
@@ -968,7 +1005,7 @@ function PolicyPanel({
     state: (stage === null || i > stage ? "ahead" : i === stage ? "here" : "passed") as "ahead" | "here" | "passed",
   }));
   return (
-    <aside aria-labelledby="policy-head" className="flex flex-col gap-5 self-start">
+    <aside id="policy" aria-labelledby="policy-head" className={`flex flex-col gap-5 self-start ${DOMAIN_ANCHOR_OFFSET}`}>
       <SectionHead id="policy-head" title="Policy posture" aside="the DMARC p= ladder" className="border-b border-rule" />
 
       <div className="flex flex-col gap-2">
