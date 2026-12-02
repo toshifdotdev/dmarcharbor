@@ -190,6 +190,12 @@ const api = start("api", [tsxCli, "src/server.ts"], {
     EMAIL_PROVIDER: "console",
     GOOGLE_CLIENT_ID: "dummy-clickthrough-client-id",
     GOOGLE_CLIENT_SECRET: "dummy-clickthrough-client-secret",
+    // Only this throwaway API, on the verify database (refused above unless its
+    // name ends in _verify) and a loopback port. The suite is one browser at
+    // one address driving ~140 checks, several page views a minute each with
+    // its own shell reads, and at the app's 600 a minute it ran into the brake
+    // three runs in a row. The app default and production are unchanged.
+    WORKSPACE_RATE_LIMIT_PER_MINUTE: "3000",
   },
 });
 if (!(await waitForHttp(`http://127.0.0.1:${API_PORT}/api/meta`, api, 180_000))) die("API did not come up.");

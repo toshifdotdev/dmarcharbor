@@ -17,7 +17,7 @@
  */
 import { spawn, spawnSync } from "node:child_process";
 import { createHmac } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import WebSocket from "ws";
@@ -1122,6 +1122,43 @@ check(
   }),
 );
 
+// 4e-2. Landing on an evidence tab from the address bar. A domain-nav link
+//     pressed before hydration is a plain anchor and leaves exactly this:
+//     /domains/x#reports, the tab selected, and (before the fix) the tables
+//     still far below the fold with focus on the link. The query forces a
+//     fresh document, not a fragment change on the page already open.
+await navigate(`${WEB}${detailPath.split("#")[0]}?arrive=reports#reports`);
+const reportsArrival = await waitForEval(
+  `(() => {
+    const root = document.querySelector('[data-domain-evidence]');
+    const list = root?.querySelector('[role="tablist"]');
+    const header = document.querySelector('header.sticky');
+    if (!list || !header) return null;
+    const selected = root.querySelector('[role="tab"][aria-selected="true"]');
+    const top = list.getBoundingClientRect().top;
+    const below = header.getBoundingClientRect().bottom;
+    // Landed means just under the header, or as far down as the page goes:
+    // "somewhere on screen" passes unscrolled in this tall window.
+    const maxScroll = document.documentElement.scrollHeight - innerHeight;
+    return {
+      selected: selected?.textContent?.trim() ?? null,
+      focused: document.activeElement === selected,
+      top: Math.round(top),
+      headerBottom: Math.round(below),
+      y: Math.round(scrollY),
+      maxScroll,
+      inView: top >= below - 1 && (top <= below + 80 || scrollY >= maxScroll - 1),
+    };
+  })()`,
+  (a) => a && a.selected?.startsWith('Aggregate reports') && a.focused && a.inView,
+  45000,
+);
+check(
+  "arriving at #reports lands on the Aggregate reports tab, focused and below the header",
+  Boolean(reportsArrival?.selected?.startsWith('Aggregate reports') && reportsArrival.focused && reportsArrival.inView),
+  JSON.stringify(reportsArrival),
+);
+
 console.log("evidence shots:", shotDetail, shotStale, shotEmpty);
 
 // 4z. a domain paused for the plan limit: the domain page says so, the
@@ -1219,19 +1256,30 @@ const alertsAudit = await waitForEval(
   (a) => a && a.hasForm && a.operators.length > 0,
 );
 // Select REPORT_SILENCE and confirm its honesty note appears in that state.
-await evalJs(`(() => {
+// After hydration, and through the native setter: a change dispatched to the
+// server HTML before React attaches is lost, which failed this check once in
+// six runs with the alerts code unchanged.
+await waitForHydration();
+const selectSilence = `(() => {
   const sel = [...document.querySelectorAll('select')].find(s => [...s.options].some(o => o.value === 'REPORT_SILENCE'));
   if (!sel) return 'no-metric-select';
-  sel.value = 'REPORT_SILENCE';
+  const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
+  set.call(sel, 'REPORT_SILENCE');
   sel.dispatchEvent(new Event('change', { bubbles: true }));
   return 'selected';
-})()`);
+})()`;
+await evalJs(selectSilence);
 const alertSilenceAudit = await waitForEval(
   `(() => {
     const t = document.body.textContent;
     return { labelled: t.includes('not quiet and not healthy') };
   })()`,
-  (a) => a && a.labelled,
+  (a) => {
+    if (a && a.labelled) return true;
+    // Re-select while waiting, in case the first change landed before React did.
+    void evalJs(selectSilence).catch(() => {});
+    return false;
+  },
 );
 const operatorsOk =
   JSON.stringify(alertsAudit?.operators ?? []) ===
@@ -1697,6 +1745,13 @@ if (funnelHref) {
         waitingCopy: t.includes('waiting for dns') || t.includes('not visible yet'),
         ownershipRecord: t.includes('dmarc-harbor-verification='),
         suggestedRecord: !!document.querySelector('[data-testid="suggested-record"]'),
+        // The p=none starter must never tell a person to replace a record
+        // that may already enforce p=quarantine or p=reject.
+        starterKeepsExisting: (() => {
+          const rec = document.querySelector('[data-testid="suggested-record"]');
+          const note = rec ? rec.textContent.toLowerCase() : '';
+          return note.includes('keep it') && !note.includes('replace it') && !t.includes('replace any dmarc record');
+        })(),
       };
     })()`,
     (a) => a && (a.pending || a.failed || a.verified),
@@ -1714,13 +1769,15 @@ if (funnelHref) {
   );
   check(
     "onboarding renders the API's own DMARC record (never assembled client-side)",
-    Boolean(pendingAudit && pendingAudit.suggestedRecord),
-    funnelHref,
+    Boolean(pendingAudit && pendingAudit.suggestedRecord && pendingAudit.starterKeepsExisting),
+    `${funnelHref} starterKeepsExisting=${pendingAudit?.starterKeepsExisting}`,
   );
 
   // The rua=https honesty: step copy is the API's verbatim wording. For a
   // domain with no record published the aggregate step must say so — never
-  // "will be delivered", and never "done".
+  // "will be delivered", and never "done". Nor may it describe a record that
+  // is not there: "has no rua=" is for a published record only
+  // (onboarding-steps.ts). This domain is unverified, so no scan has read it.
   const stepsAudit = await waitForEval(
     `(() => {
       const step = document.querySelector('[data-step="aggregate_reporting"]');
@@ -1728,7 +1785,13 @@ if (funnelHref) {
       return {
         present: Boolean(step),
         notDone: step ? step.getAttribute('data-step-status') !== 'done' : true,
-        apiWording: detail.includes('no rua') || detail.includes('web endpoint') || detail.includes('rua=mailto'),
+        apiWording:
+          detail.includes('waits for the dmarc record') ||
+          detail.includes('no dmarc record was found') ||
+          detail.includes('could not be read') ||
+          detail.includes('web endpoint') ||
+          detail.includes('rua=mailto'),
+        noPhantomRecord: !detail.includes('has no rua'),
         noInventedDelivery: !detail.includes('will be delivered'),
       };
     })()`,
@@ -1736,7 +1799,14 @@ if (funnelHref) {
   );
   check(
     "onboarding steps use the API's verbatim copy (configured ≠ collectable)",
-    Boolean(stepsAudit && stepsAudit.present && stepsAudit.notDone && stepsAudit.apiWording && stepsAudit.noInventedDelivery),
+    Boolean(
+      stepsAudit &&
+        stepsAudit.present &&
+        stepsAudit.notDone &&
+        stepsAudit.apiWording &&
+        stepsAudit.noPhantomRecord &&
+        stepsAudit.noInventedDelivery,
+    ),
     JSON.stringify(stepsAudit),
   );
   const shotOnboarding = await shot("15-onboarding.png");
@@ -2158,23 +2228,143 @@ const upgradePlan = await evalJs(`(async () => {
 })()`).catch(() => null);
 bumpPlanViaTestPattern(upgradePlan.orgId, "ADMIRALTY");
 
+// ─── Chat channel fixtures (Slack and Teams): one run, its own channels.
+//
+// The verify database is kept between runs, and a workspace holds at most 20
+// channels of each service. Each run used to add one unnamed "#security-alerts"
+// and "Alerts" channel and never remove it, so the 21st run found the add form
+// replaced by the limit notice and the refusal checks below could not run.
+//
+// Now every run names its channels with its own run id, checks that the
+// channel it saved is the one on the page, and removes them in a finally, so
+// a failed check or a thrown CDP call still cleans up. A run killed outright
+// (Ctrl+C, a stall) cannot reach the finally; the sweep before the Slack
+// section removes what such a run left. A channel counts as a fixture only
+// when BOTH its name carries the fixture prefix AND its masked address is the
+// harness's fake one; a person's own channel matches neither.
+const CT_RUN_ID = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+const CHAT_FIXTURE_PREFIX = "ct-fixture-";
+const CHAT_FIXTURES = {
+  slack: {
+    label: `#${CHAT_FIXTURE_PREFIX}${CT_RUN_ID}`,
+    url: "https://hooks.slack.com/services/T000/B000/XXXX",
+    mask: "https://hooks.slack.com/...XXXX",
+  },
+  teams: {
+    label: `${CHAT_FIXTURE_PREFIX}${CT_RUN_ID}`,
+    url: "https://prod-00.westus.logic.azure.com:443/workflows/0000/triggers/manual/paths/invoke?api-version=2016-06-01&sig=TESTSIGNOTREAL",
+    mask: "https://prod-00.westus.logic.azure.com/...voke",
+  },
+};
+const chatOrgId = upgradePlan?.orgId ?? null;
+
+/** The workspace's channels of one service, read through the API as the page does. */
+async function listChatChannels(service) {
+  if (!chatOrgId) return { status: null, channels: null };
+  const listed = await evalJs(`(async () => {
+    const res = await fetch('/api/workspaces/' + ${JSON.stringify(chatOrgId)} + '/${service}-destinations', { credentials: 'include' });
+    if (!res.ok) return { status: res.status, channels: null };
+    const body = await res.json();
+    return {
+      status: res.status,
+      channels: (body.destinations ?? []).map((d) => ({ id: d.id, label: d.channelLabel ?? null, mask: d.maskedUrl ?? null })),
+    };
+  })()`);
+  return listed ?? { status: null, channels: null };
+}
+
+function isChatFixture(service, channel) {
+  return (
+    typeof channel.label === "string" &&
+    channel.label.replace(/^#/, "").startsWith(CHAT_FIXTURE_PREFIX) &&
+    channel.mask === CHAT_FIXTURES[service].mask
+  );
+}
+
+/** Removes fixture channels through the API's own DELETE route: every fixture
+ *  (the sweep), or only this run's (onlyLabel). Returns the counts it saw. */
+async function removeChatFixtures(service, onlyLabel = null) {
+  const listed = await listChatChannels(service);
+  if (!listed.channels) return { listed: false, status: listed.status, before: null, matched: 0, removed: 0, after: null };
+  const targets = listed.channels.filter((c) => isChatFixture(service, c) && (!onlyLabel || c.label === onlyLabel));
+  let removed = 0;
+  for (const target of targets) {
+    const status = await evalJs(
+      `fetch('/api/workspaces/' + ${JSON.stringify(chatOrgId)} + '/${service}-destinations/' + ${JSON.stringify(target.id)}, { method: 'DELETE', credentials: 'include', headers: { 'content-type': 'application/json' } }).then((r) => r.status)`,
+    );
+    if (status === 204) removed++;
+  }
+  const after = await listChatChannels(service);
+  return {
+    listed: true,
+    before: listed.channels.length,
+    matched: targets.length,
+    removed,
+    after: after.channels?.length ?? null,
+    left: after.channels ? after.channels.filter((c) => isChatFixture(service, c) && (!onlyLabel || c.label === onlyLabel)).length : null,
+  };
+}
+
+/** Polls the page until this run's channel row is rendered with its mask. */
+async function waitForOwnChannel(service) {
+  const { label, mask } = CHAT_FIXTURES[service];
+  return await waitForEval(
+    `(() => {
+      const rows = [...document.querySelectorAll('[data-testid="${service}-channel"]')];
+      const own = rows.find((row) => row.textContent.includes(${JSON.stringify(label)}));
+      const masked = own?.querySelector('[data-testid="${service}-masked"]')?.textContent ?? null;
+      return { rows: rows.length, ownShown: Boolean(own), masked, maskMatches: masked === ${JSON.stringify(mask)} };
+    })()`,
+    (v) => v && v.ownShown,
+    30_000,
+  );
+}
+
+const chatSweep = { slack: await removeChatFixtures("slack"), teams: await removeChatFixtures("teams") };
+check(
+  "chat fixtures: channels left by an earlier run are removed, nothing else is touched",
+  ["slack", "teams"].every((s) => {
+    const r = chatSweep[s];
+    return r.listed && r.removed === r.matched && r.left === 0 && r.after === r.before - r.removed;
+  }),
+  JSON.stringify({ runId: CT_RUN_ID, orgId: chatOrgId, ...chatSweep }),
+);
+
+// Assigned inside the try; the phase-6 summary line prints them.
+let shotSlack;
+let shotTeams;
+const chatBefore = { slack: chatSweep.slack.after, teams: chatSweep.teams.after };
+try {
 // 6a. Slack alerts: configure, verify the URL never renders in the DOM, then
 //     the failure case — an invalid webhook must show a helpful URL message,
 //     never a raw error code, and no secret anywhere in the DOM.
 await openSettingsSection("slack");
-await fillInput('[data-testid="slack-webhook"]', "https://hooks.slack.com/services/T000/B000/XXXX");
-await fillInput('[data-testid="slack-label"]', "#security-alerts");
+await fillInput('[data-testid="slack-webhook"]', CHAT_FIXTURES.slack.url);
+await fillInput('[data-testid="slack-label"]', CHAT_FIXTURES.slack.label);
 // ONE save click, then poll — a click storm submits empty bodies on
 // stale nodes (the 400s below) and scans the DOM mid-clear.
 await evalJs(`(() => { const b = document.querySelector('[data-testid="slack-save"]'); if (b && !b.disabled) b.click(); return true; })()`);
-for (let i = 0; i < 30; i++) {
-  const saved = await evalJs(`!!document.querySelector('[data-testid="slack-masked"]') && document.querySelector('[data-testid="slack-webhook"]')?.value === ''`);
-  if (saved) break;
-  await new Promise((res) => setTimeout(res, 700));
-}
+// This run's own row, by its run-id name: an earlier run's channel carries the
+// same mask, so "a masked address is on the page" proves nothing by itself.
+const slackOwnRow = await waitForOwnChannel("slack");
+const slackListed = await listChatChannels("slack");
+const slackOwn = {
+  runLabel: CHAT_FIXTURES.slack.label,
+  before: chatBefore.slack,
+  after: slackListed.channels?.length ?? null,
+  stored: (slackListed.channels ?? []).filter((c) => c.label === CHAT_FIXTURES.slack.label).length,
+  ...slackOwnRow,
+};
+check(
+  "Slack: this run creates its own channel and the page shows it",
+  Boolean(slackOwn.stored === 1 && slackOwn.after === slackOwn.before + 1 && slackOwn.ownShown && slackOwn.maskMatches),
+  JSON.stringify(slackOwn),
+);
 const slackAudit = await waitForEval(
   `(() => {
     const t = document.body.textContent.toLowerCase().replace(/\\s+/g, ' ');
+    const own = [...document.querySelectorAll('[data-testid="slack-channel"]')]
+      .find((row) => row.textContent.includes(${JSON.stringify(CHAT_FIXTURES.slack.label)}));
     // The leak test excludes the live input field: the harness just typed the
     // test URL into it, so the input's own value proves nothing. Everything
     // else on the page must not carry it.
@@ -2183,8 +2373,8 @@ const slackAudit = await waitForEval(
       .map((el) => el.outerHTML)
       .join('');
     return {
-      maskedShown: !!document.querySelector('[data-testid="slack-masked"]'),
-      maskedText: document.querySelector('[data-testid="slack-masked"]')?.textContent ?? '',
+      maskedShown: !!own?.querySelector('[data-testid="slack-masked"]'),
+      maskedText: own?.querySelector('[data-testid="slack-masked"]')?.textContent ?? '',
       // The mask itself ends in the last four characters — the leak test is for
       // the FULL path, never the mask's own tail.
       fullUrlLeaked: dom.includes('hooks.slack.com/services/t000/b000') || dom.includes('hooks.slack.com/services/T000/B000'),
@@ -2234,7 +2424,7 @@ check(
   Boolean(slackFail && slackFail.helpful && slackFail.noRawCode && slackFail.noSecret),
   JSON.stringify(slackFail),
 );
-const shotSlack = await shot("17-settings-slack.png");
+shotSlack = await shot("17-settings-slack.png");
 
 // 6a-1b. Microsoft Teams: the Workflows address is accepted, only the mask is
 //        rendered, the signature never reaches the DOM, and the how-to names the
@@ -2242,27 +2432,35 @@ const shotSlack = await shot("17-settings-slack.png");
 //        that does not say so sends people to a screen Microsoft removed.
 //        The test button is deliberately NOT pressed: it would post to Microsoft.
 await openSettingsSection("teams");
-await fillInput(
-  '[data-testid="teams-webhook"]',
-  "https://prod-00.westus.logic.azure.com:443/workflows/0000/triggers/manual/paths/invoke?api-version=2016-06-01&sig=TESTSIGNOTREAL",
-);
-await fillInput('[data-testid="teams-label"]', "Alerts");
+await fillInput('[data-testid="teams-webhook"]', CHAT_FIXTURES.teams.url);
+await fillInput('[data-testid="teams-label"]', CHAT_FIXTURES.teams.label);
 await evalJs(`(() => { const b = document.querySelector('[data-testid="teams-save"]'); if (b && !b.disabled) b.click(); return true; })()`);
-for (let i = 0; i < 30; i++) {
-  const saved = await evalJs(`!!document.querySelector('[data-testid="teams-masked"]') && document.querySelector('[data-testid="teams-webhook"]')?.value === ''`);
-  if (saved) break;
-  await new Promise((res) => setTimeout(res, 700));
-}
+const teamsOwnRow = await waitForOwnChannel("teams");
+const teamsListed = await listChatChannels("teams");
+const teamsOwn = {
+  runLabel: CHAT_FIXTURES.teams.label,
+  before: chatBefore.teams,
+  after: teamsListed.channels?.length ?? null,
+  stored: (teamsListed.channels ?? []).filter((c) => c.label === CHAT_FIXTURES.teams.label).length,
+  ...teamsOwnRow,
+};
+check(
+  "Teams: this run creates its own channel and the page shows it",
+  Boolean(teamsOwn.stored === 1 && teamsOwn.after === teamsOwn.before + 1 && teamsOwn.ownShown && teamsOwn.maskMatches),
+  JSON.stringify(teamsOwn),
+);
 const teamsAudit = await waitForEval(
   `(() => {
+    const own = [...document.querySelectorAll('[data-testid="teams-channel"]')]
+      .find((row) => row.textContent.includes(${JSON.stringify(CHAT_FIXTURES.teams.label)}));
     const t = document.body.textContent.toLowerCase().replace(/\\s+/g, ' ');
     const dom = [...document.body.querySelectorAll('*')]
       .filter((el) => el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA')
       .map((el) => el.outerHTML)
       .join('');
     return {
-      maskedShown: !!document.querySelector('[data-testid="teams-masked"]'),
-      maskedText: document.querySelector('[data-testid="teams-masked"]')?.textContent ?? '',
+      maskedShown: !!own?.querySelector('[data-testid="teams-masked"]'),
+      maskedText: own?.querySelector('[data-testid="teams-masked"]')?.textContent ?? '',
       // The signature is the secret. The mask keeps four characters of the path,
       // never the query string, so the whole sig value must be absent.
       sigLeaked: dom.includes('TESTSIGNOTREAL'),
@@ -2320,7 +2518,23 @@ check(
   Boolean(teamsLegacy && teamsLegacy.shown && teamsLegacy.explains && teamsLegacy.namesFix && teamsLegacy.noRawCode),
   JSON.stringify(teamsLegacy),
 );
-const shotTeams = await shot("17b-settings-teams.png");
+shotTeams = await shot("17b-settings-teams.png");
+} finally {
+  // This run's channels go, whatever happened above. Only channels named with
+  // this run's id are removed; the sweep at the start handles older ones.
+  const chatCleanup = {
+    slack: await removeChatFixtures("slack", CHAT_FIXTURES.slack.label).catch((e) => ({ error: String(e) })),
+    teams: await removeChatFixtures("teams", CHAT_FIXTURES.teams.label).catch((e) => ({ error: String(e) })),
+  };
+  check(
+    "chat fixtures: this run's Slack and Teams channels are removed afterwards",
+    ["slack", "teams"].every((s) => {
+      const r = chatCleanup[s];
+      return r.listed && r.removed === r.matched && r.left === 0 && r.after === chatBefore[s];
+    }),
+    JSON.stringify({ runId: CT_RUN_ID, before: chatBefore, ...chatCleanup }),
+  );
+}
 
 // 6a-2. PSA: the section renders its provider picker, secret fields are real
 //       password inputs, and a deliberately bad Halo URL is refused with a
@@ -2459,8 +2673,25 @@ check(
 const shotSso = await shot("19-settings-sso.png");
 
 // 6d. API keys: issue a key, prove it is shown ONCE and never again.
+//
+// The key is a real credential for the verify workspace, so it does not
+// outlive the run: it is named with this run's id, found again by that exact
+// name (and its prefix checked against the shown key, without logging
+// either), then revoked and its record removed in a finally, so a failed
+// check or a thrown CDP call still cleans up. Older keys are not touched:
+// one this run did not issue is not this run's to revoke. Nothing here logs
+// the key, its prefix or its secret; the summary carries counts and ids only.
+const CT_KEY_NAME = `Clickthrough Key ${CT_RUN_ID}`;
+const keyOrg = chatOrgId;
+let fullKey = "";
+let shotKeys;
+try {
 await openSettingsSection("api-keys");
-await fillInput('[data-testid="key-name"]', `Clickthrough Key ${stamp}`);
+// The form opens from Issue key beside the title (in the page at this width).
+// With no live key it is already open, so the click is only made when needed.
+await evalJs(`(() => { if (!document.querySelector('[data-testid="key-name"]')) document.querySelector('[data-testid="key-issue-open"]')?.click(); return true; })()`);
+await waitForEval(`!!document.querySelector('[data-testid="key-name"]')`, (v) => v === true, 15000);
+await fillInput('[data-testid="key-name"]', CT_KEY_NAME);
 // ONE click, then poll — a storm re-clicks create, which clears the panel
 // every time and hides the response the check is waiting to see.
 await evalJs(`(() => { const b = document.querySelector('[data-testid="key-create"]'); if (b && !b.disabled) b.click(); return true; })()`);
@@ -2472,19 +2703,54 @@ const keyIssued = await evalJs(
 // secret is base64url, so both segments can carry - and _: a regex that
 // excludes them silently matches nothing and the check fails on a working
 // product. Proven with the real format: dmh_ab12-x_y_ZZsecret99.
-const fullKey = keyIssued.match(/dmh_[A-Za-z0-9_-]{20,}/)?.[0] ?? "";
+fullKey = keyIssued.match(/dmh_[A-Za-z0-9_-]{20,}/)?.[0] ?? "";
 const shownOnceText = keyIssued.toLowerCase().includes("shown once") && fullKey.length > 0;
 await evalJs(`(() => { const b = document.querySelector('[data-testid="key-dismiss"]'); if (b) b.click(); return true; })()`);
 await waitForEval(`!document.querySelector('[data-testid="key-issued"]')`, (v) => v === true, 15000);
 // Gone after dismissal = the FULL key is nowhere on the page. The prefix
 // legitimately stays in the list — checking "dmh_" would forbid that.
-const keyGone = await evalJs(`!document.body.textContent.includes(${JSON.stringify(fullKey || "dmh__never__")})`);
+// Compared here, not in the page: evalJs echoes an expression that throws,
+// and the key must never be part of one.
+const pageText = (await evalJs(`document.body.textContent`)) ?? "";
+const keyGone = fullKey.length > 0 && !pageText.includes(fullKey);
 check(
   "API key shown exactly once — gone after dismissal",
   Boolean(shownOnceText && keyGone),
   JSON.stringify({ shownOnce: shownOnceText, goneAfterDismiss: keyGone }),
 );
-const shotKeys = await shot("20-settings-api-keys.png");
+shotKeys = await shot("20-settings-api-keys.png");
+} finally {
+  // Revoke and remove exactly the key this run issued, found by its run-id name.
+  const listKeys = `(async () => ((await (await fetch('/api/workspaces/' + ${JSON.stringify(keyOrg)} + '/api-keys', { credentials: 'include', cache: 'no-store' })).json()).apiKeys ?? []).filter((k) => k.name === ${JSON.stringify(CT_KEY_NAME)}).map((k) => ({ id: k.id, prefix: k.prefix, revokedAt: k.revokedAt })))()`;
+  const matched = (await evalJs(listKeys).catch(() => null)) ?? [];
+  // The prefix is checked against the shown key here, in Node, and never logged.
+  const prefixMatches = matched.filter((k) => fullKey && k.prefix && fullKey.startsWith(k.prefix)).length;
+  const keyCleanup = await evalJs(`(async () => {
+    const org = ${JSON.stringify(keyOrg)};
+    const name = ${JSON.stringify(CT_KEY_NAME)};
+    const list = async () => ((await (await fetch('/api/workspaces/' + org + '/api-keys', { credentials: 'include', cache: 'no-store' })).json()).apiKeys ?? []);
+    const mine = (await list()).filter((k) => k.name === name);
+    const out = { found: mine.length, revoked: 0, removed: 0 };
+    for (const k of mine) {
+      if (!k.revokedAt) {
+        const r = await fetch('/api/workspaces/' + org + '/api-keys/' + k.id, { method: 'DELETE', credentials: 'include' });
+        if (r.status === 204 || r.status === 200 || r.status === 404) out.revoked++;
+      }
+      const p = await fetch('/api/workspaces/' + org + '/api-keys/' + k.id + '/permanent', { method: 'DELETE', credentials: 'include' });
+      if (p.status === 204 || p.status === 200) out.removed++;
+    }
+    const after = (await list()).filter((k) => k.name === name);
+    out.left = after.length;
+    out.liveLeft = after.filter((k) => !k.revokedAt).length;
+    return out;
+  })()`).catch((e) => ({ error: String(e).slice(0, 120) }));
+  const keyResult = { ...keyCleanup, prefixMatches };
+  check(
+    "API key fixture: this run's key is revoked and its record removed afterwards",
+    Boolean(keyResult.found === 1 && keyResult.prefixMatches === 1 && keyResult.revoked === 1 && keyResult.removed === 1 && keyResult.left === 0),
+    JSON.stringify(keyResult),
+  );
+}
 
 // 6e. Export: a prepared request, not an instant download.
 await openSettingsSection("export");
@@ -4438,39 +4704,58 @@ check(
   JSON.stringify(legalResults.filter((r) => !(r.versioned && r.noChrome && r.footerLegal))),
 );
 
-// The support page must carry BOTH contact routes (Paddle requires email AND
-// phone). The phone is an explicit placeholder by design — an invented contact
-// detail on a legal page is a worse defect than a visible gap.
+// The support page must carry BOTH contact routes: the email and the phone
+// number configured in lib/legal-docs.ts. The number is read from that file,
+// not copied here, and compared as digits only, so "+91 89797 37466",
+// "+918979737466" and a tel: link all count as the same number.
+const supportPhoneConfigured = (() => {
+  const source = readFileSync(new URL("../lib/legal-docs.ts", import.meta.url), "utf8");
+  return source.match(/export const SUPPORT_PHONE_PLACEHOLDER\s*=\s*"([^"]+)"/)?.[1] ?? null;
+})();
+const supportPhoneDigits = (supportPhoneConfigured ?? "").replace(/\D/g, "");
 await navigate(`${WEB}/support`);
 const supportAudit = await waitForEval(
   `(() => {
-    const t = document.body.textContent.toLowerCase();
-    return { email: t.includes('support@dmarcharbor.com'), phone: t.includes('phone number') };
+    const digits = ${JSON.stringify(supportPhoneDigits)};
+    const text = document.body.textContent;
+    const tel = [...document.querySelectorAll('a[href^="tel:"]')].map((a) => a.getAttribute('href').replace(/\\D/g, ''));
+    return {
+      email: text.toLowerCase().includes('support@dmarcharbor.com'),
+      phoneText: digits.length > 0 && text.replace(/\\D/g, '').includes(digits),
+      phoneLink: digits.length > 0 && tel.includes(digits),
+    };
   })()`,
   (s) => s !== null,
   45000,
 );
 check(
-  "support page carries email AND phone (placeholder explicit)",
-  Boolean(supportAudit && supportAudit.email && supportAudit.phone),
-  JSON.stringify(supportAudit),
+  "support page carries the email and the configured phone number",
+  Boolean(supportPhoneDigits.length >= 8 && supportAudit && supportAudit.email && supportAudit.phoneText && supportAudit.phoneLink),
+  JSON.stringify({ configured: supportPhoneConfigured, ...supportAudit }),
 );
 
-// Terms must carry Paddle's mandated paragraph VERBATIM — a compliance
-// requirement of the payment processor, not copy to reword or shorten.
+// Terms must name the merchant of record for each currency, in the approved
+// wording: Dodo Payments for US dollars (lib/legal-docs.ts
+// DODO_ORDER_PROCESS_PARAGRAPH, section 6 of docs/TERMS-OF-SERVICE.md) and
+// Razorpay as a gateway, not the seller, for rupees. Dodo replaced Paddle
+// (b527ba7), so a Paddle merchant-of-record claim would now be false.
 await navigate(`${WEB}/terms`);
-const paddleVerbatim = await waitForEval(
-  // The current wording (lib/legal-docs.ts PADDLE_ORDER_PROCESS_PARAGRAPH),
-  // scoped on 4 Oct to the orders Paddle actually processes: INR payments go
-  // through Razorpay, a gateway, so "all our orders" was untrue.
-  `(() => document.body.textContent.includes('Our order process is conducted by our online reseller Paddle.com. Paddle.com is the Merchant of Record for the orders it processes. Paddle provides all customer service inquiries and handles returns for those orders.'))()`,
-  (v) => v === true,
+const merchantOfRecord = await waitForEval(
+  `(() => {
+    const t = document.body.textContent;
+    return {
+      dodo: t.includes('Our US dollar order process is conducted by our online reseller Dodo Payments (dodopayments.com). Dodo Payments is the Merchant of Record for the orders it processes, calculates and remits applicable sales tax or VAT, issues the tax invoice, and handles billing inquiries and returns for those orders.'),
+      razorpay: t.includes('Razorpay processes the payment as our payment gateway. Razorpay is not the seller and does not handle your purchase.'),
+      paddle: /Paddle/.test(t),
+    };
+  })()`,
+  (v) => v && v.dodo && v.razorpay,
   45000,
 );
 check(
-  "Terms carry Paddle's order-process paragraph verbatim (scoped to Paddle orders)",
-  Boolean(paddleVerbatim),
-  "mandated paragraph present",
+  "Terms carry the Dodo Payments (USD) and Razorpay (INR) merchant-of-record wording, and no Paddle claim",
+  Boolean(merchantOfRecord && merchantOfRecord.dodo && merchantOfRecord.razorpay && !merchantOfRecord.paddle),
+  JSON.stringify(merchantOfRecord),
 );
 
 // 10b. The homepage domain check: anonymous and ungated (a free check that
