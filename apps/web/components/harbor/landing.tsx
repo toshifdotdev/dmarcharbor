@@ -43,7 +43,7 @@ export async function Landing() {
   return (
     <div data-harbor data-host-brand={brand.state} className={s.root}>
       <FoundingOffer brand={brand} />
-      <PublicHeader brand={brand} />
+      <PublicHeader brand={brand} mark="home" />
 
       <main id="main">
         <Hero name={name} />
