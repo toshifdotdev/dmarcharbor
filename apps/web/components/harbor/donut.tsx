@@ -37,6 +37,7 @@ export function Donut({
   centre,
   centreKind,
   testId,
+  still = false,
 }: {
   title: string;
   kind: string;
@@ -45,6 +46,8 @@ export function Donut({
   centre: string;
   centreKind: string;
   testId?: string;
+  /** Render the finished ring only, with no draw-in on view (domain pages). */
+  still?: boolean;
 }) {
   const shown = parts.filter((p) => p.value > 0);
   const total = shown.reduce((n, p) => n + p.value, 0);
@@ -55,7 +58,7 @@ export function Donut({
 
   return (
     <figure className="m-0 flex min-w-0 flex-col gap-3" data-draw data-testid={testId}>
-      <DrawOnView />
+      {still ? null : <DrawOnView />}
       <p className="border-b border-rule pb-2 text-ui">
         <span className="font-bold text-fg">{title}</span> <span className="text-fg-3">{kind}</span>
       </p>
