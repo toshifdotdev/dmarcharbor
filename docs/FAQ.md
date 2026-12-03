@@ -362,16 +362,16 @@ through Dodo Payments, and it is separate from the free plan. You keep control
 of your workspace and your DNS throughout.
 
 **How do I get the founding offer?**
-1. Choose Request the offer on the home or pricing page. The email goes to
-   Toshif, the founder, who replies personally to say whether a place is open.
+1. Choose Request the offer on the home or pricing page. We'll reply to
+   confirm whether a spot is available.
 2. If you are approved, you get a private code for the free month. It works
    once, and only for Harbor Monthly in US dollars.
 3. Start a free account, then on Billing choose Harbor, monthly, in US dollars.
    At checkout choose Apply discount code and enter the code. The total shows
    $0.00. Dodo Payments still asks for a card, as for any subscription.
-4. Book the setup call. Toshif walks you through adding up to five client
-   domains and the DNS records each one needs, in your own workspace. You, or
-   whoever manages each client's DNS, publish the records. We never sign in to
+4. Book the setup call. We'll walk you through adding up to five client
+   domains in your workspace and show you which DNS records to publish. You,
+   or whoever manages each client's DNS, publish the records. We never sign in to
    your workspace or change DNS for you.
 
 **When do I need to cancel the free month?**
@@ -400,9 +400,10 @@ and the plan's own limits apply. Redeem the code soon after the free month ends
 to keep the gap short.
 
 **When does the second code work?**
-Before the free month ends, tell Toshif which plan you want and how you want to
-be billed: Fairway, Harbor or Admiralty, monthly or annually. He sends a
-private code for exactly that plan and billing period. It works once, and only
+Before your free month ends, reply to your offer email with your preferred plan
+and billing period. We'll send you a private code for that option. You can
+choose Fairway, Harbor or Admiralty, billed monthly or annually. The code works
+for exactly that plan and billing period. It works once, and only
 after the free month has ended and the workspace has moved to Mooring. Billing
 does not let a workspace start a second subscription while the first is still
 active.

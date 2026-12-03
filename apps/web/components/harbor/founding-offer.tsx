@@ -19,7 +19,7 @@ const REQUEST_HREF =
   "mailto:toshif@dmarcharbor.com?subject=Founding%20offer&body=" +
   encodeURIComponent(
     [
-      "Hello Toshif,",
+      "Hi DMARC Harbor,",
       "",
       "I'd like to request the founding offer.",
       "",

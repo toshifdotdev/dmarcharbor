@@ -22,7 +22,9 @@ import Link from "next/link";
 import { clsx } from "clsx";
 import type { HostBrand } from "@/lib/host-brand";
 import { LEGAL_FOOTER_LINKS } from "@/lib/site-links";
+import { FREE_TOOLS } from "@/lib/tools";
 import { PierMark, Wordmark } from "@/components/mark";
+import { PublicMobileMenu, ToolsMenu, type NavTool } from "./public-nav";
 import { HostUnverifiedBanner } from "./shell-banners";
 
 export function brandName(brand: HostBrand): string {
@@ -45,9 +47,29 @@ function HostMark({ brand, size }: { brand: HostBrand; size: number }) {
   return brand.logoUrl ? <img src={brand.logoUrl} alt="" height={size + 2} style={{ height: size + 2 }} className="w-auto" /> : null;
 }
 
-export function PublicHeader({ brand, current }: { brand: HostBrand; current?: Current }) {
+/** A section link in the header; the page you are on carries the accent line. */
+function navClass(isCurrent: boolean) {
+  return clsx(
+    "relative text-[15.5px] font-medium transition-colors duration-100",
+    // The page you are on: a short length of line under it,
+    // in the accent, as the app's section bar marks one.
+    isCurrent
+      ? "text-fg after:absolute after:inset-x-0 after:-bottom-[7px] after:h-[3px] after:rounded-full after:bg-act"
+      : "text-fg-2 hover:text-fg",
+  );
+}
+
+/** The free tools, trimmed to what a menu link needs (the full list carries each tool's questions). */
+const NAV_TOOLS: NavTool[] = FREE_TOOLS.map(({ path, name, kind }) => ({ path, name, kind }));
+
+/**
+ * `mark="home"` sets the mark and the name a size up, for the home page, where
+ * the header is the first thing read. Every other page keeps the smaller one.
+ */
+export function PublicHeader({ brand, current, mark }: { brand: HostBrand; current?: Current; mark?: "home" }) {
   const name = brandName(brand);
   const agency = brand.state === "verified";
+  const home = mark === "home";
   return (
     <>
       {brand.state === "unverified" ? <HostUnverifiedBanner /> : null}
@@ -55,38 +77,40 @@ export function PublicHeader({ brand, current }: { brand: HostBrand; current?: C
         <div className="page-wrap flex h-16 items-center gap-3 sm:h-[72px] sm:gap-10">
           <Link
             href={agency ? "/portal" : "/"}
-            className="inline-flex shrink-0 items-center gap-2.5 text-fg"
+            className={clsx("inline-flex shrink-0 items-center text-fg", home ? "gap-3" : "gap-2.5")}
             aria-label={`${name} home`}
           >
-            <HostMark brand={brand} size={22} />
-            <Wordmark name={name} className="whitespace-nowrap text-[17px] font-bold tracking-[-0.01em] max-[380px]:hidden" />
+            <HostMark brand={brand} size={home ? 27 : 22} />
+            <Wordmark
+              name={name}
+              className={clsx(
+                "whitespace-nowrap font-bold tracking-[-0.01em] max-[380px]:hidden",
+                home ? "text-[17px] sm:text-[18.5px]" : "text-[17px]",
+              )}
+            />
           </Link>
           {agency ? null : (
             <nav aria-label="Site" className="hidden items-center gap-[30px] min-[900px]:flex">
-              {NAV.map((item) => (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  aria-current={current === item.key ? "page" : undefined}
-                  className={clsx(
-                    "relative text-[15.5px] font-medium transition-colors duration-100",
-                    // The page you are on: a short length of line under it,
-                    // in the accent, as the app's section bar marks one.
-                    current === item.key
-                      ? "text-fg after:absolute after:inset-x-0 after:-bottom-[7px] after:h-[3px] after:rounded-full after:bg-act"
-                      : "text-fg-2 hover:text-fg",
-                  )}
-                >
-                  {item.label}
-                </Link>
-              ))}
+              {NAV.map((item) =>
+                item.key === "tools" ? (
+                  <ToolsMenu key={item.href} tools={NAV_TOOLS} current={current === "tools"} className={navClass(current === "tools")} />
+                ) : (
+                  <Link key={item.href} href={item.href} aria-current={current === item.key ? "page" : undefined} className={navClass(current === item.key)}>
+                    {item.label}
+                  </Link>
+                ),
+              )}
             </nav>
           )}
           <div className="ml-auto flex items-center gap-1.5">
             <Link
               href="/sign-in"
               data-testid="home-signin"
-              className="inline-flex h-10 items-center whitespace-nowrap rounded-full px-2.5 text-[15.5px] font-semibold text-fg transition-colors duration-100 hover:bg-fg/[0.06] sm:px-4"
+              className={clsx(
+                "inline-flex h-10 items-center whitespace-nowrap rounded-full px-2.5 text-[15.5px] font-semibold text-fg transition-colors duration-100 hover:bg-fg/[0.06] sm:px-4",
+                // On the narrowest phones the Menu button needs its place; Sign in is in that menu.
+                !agency && "max-[439px]:hidden",
+              )}
             >
               Sign in
             </Link>
@@ -98,6 +122,12 @@ export function PublicHeader({ brand, current }: { brand: HostBrand; current?: C
               >
                 Start free
               </Link>
+            )}
+            {agency ? null : (
+              <PublicMobileMenu
+                links={NAV.map((item) => ({ href: item.href, label: item.label, current: current === item.key }))}
+                tools={NAV_TOOLS}
+              />
             )}
           </div>
         </div>
