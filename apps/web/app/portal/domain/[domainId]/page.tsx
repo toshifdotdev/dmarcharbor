@@ -260,6 +260,7 @@ export default async function PortalDomainPage({
                     lastReportAt={agg?.lastReportAt ?? null}
                     daysWithoutReport={daysSinceReport(agg?.lastReportAt ?? null, now)}
                     domainName={detail.domain.name}
+                    still
                   />
                 </div>
               ) : null}

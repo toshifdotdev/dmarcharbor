@@ -497,12 +497,13 @@ export default async function DomainPage({
                 lastReportAt={lastReportAt}
                 daysWithoutReport={ageDays}
                 domainName={insights.domain.name}
+                still
               />
             </section>
             {agg.messageCount > 0 ? (
               <section aria-labelledby="rates-head" className="min-w-0">
                 <SectionHead id="rates-head" title="Pass rates" aside="by day, to today" className="mb-3 border-b border-rule" />
-                <PassRateChart points={insights.trends.points} days={insights.trends.days} today={today} subject={insights.domain.name} />
+                <PassRateChart points={insights.trends.points} days={insights.trends.days} today={today} subject={insights.domain.name} still />
               </section>
             ) : null}
             {agg.messageCount > 0 ? <ReceiverFigures insights={insights} /> : null}
@@ -1292,6 +1293,7 @@ function ReceiverFigures({ insights }: { insights: DomainInsights }) {
             centre={String(receiverCount)}
             centreKind={receiverCount === 1 ? "receiver" : "receivers"}
             testId="reporters-donut"
+            still
           />
         ) : null}
         {d && dTotal > 0 ? (
@@ -1306,6 +1308,7 @@ function ReceiverFigures({ insights }: { insights: DomainInsights }) {
             centre={`${Math.round((d.none / dTotal) * 1000) / 10}%`}
             centreKind="delivered"
             testId="dispositions-donut"
+            still
           />
         ) : null}
       </div>
