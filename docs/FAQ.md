@@ -350,8 +350,90 @@ the free plan with all its data kept; upgrading brings everything back. Active d
 Not at present. Pay by card through Razorpay or Dodo Payments.
 
 **Is there a free trial of the paid plans?**
-No. Mooring is free with no card and no time limit, and the 14-day money-back
-guarantee covers everything you pay in your first 14 days.
+Not one you can start yourself. Mooring is free with no card and no time limit,
+and the 14-day money-back guarantee covers everything you pay in your first 14
+days. The founding offer below includes a free month of Harbor for approved MSPs.
+
+**What is the founding offer?**
+For the first 10 MSPs we approve: one free month of Harbor Monthly, guided setup
+for up to five client domains, and then 30% off your first year of Fairway,
+Harbor or Admiralty, billed monthly or annually. It is paid in US dollars
+through Dodo Payments, and it is separate from the free plan. You keep control
+of your workspace and your DNS throughout.
+
+**How do I get the founding offer?**
+1. Choose Request the offer on the home or pricing page. The email goes to
+   Toshif, the founder, who replies personally to say whether a place is open.
+2. If you are approved, you get a private code for the free month. It works
+   once, and only for Harbor Monthly in US dollars.
+3. Start a free account, then on Billing choose Harbor, monthly, in US dollars.
+   At checkout choose Apply discount code and enter the code. The total shows
+   $0.00. Dodo Payments still asks for a card, as for any subscription.
+4. Book the setup call. Toshif walks you through adding up to five client
+   domains and the DNS records each one needs, in your own workspace. You, or
+   whoever manages each client's DNS, publish the records. We never sign in to
+   your workspace or change DNS for you.
+
+**When do I need to cancel the free month?**
+We recommend scheduling the cancellation as soon as Harbor is active. The free
+code covers the first month only: if Harbor Monthly is still set to renew on
+its renewal date, which Billing shows, it renews at the full $149.
+
+To cancel, the workspace owner chooses Cancel on Billing. Cancelling does not
+end Harbor early: you keep full access through the rest of the free month,
+Billing shows no next invoice, and nothing more is charged. When the month
+ends, you redeem the second code in the same workspace.
+
+**What happens between the free month and the discounted plan?**
+When the free month ends, the workspace moves to Mooring, the free plan, until
+you check out with the second code. Every client, domain and report is kept.
+Until then, Mooring's limits apply:
+
+- The two domains you added first keep collecting reports. The others keep
+  their history, but new reports for them are not collected, and the owners get
+  an email naming them.
+- You cannot add clients or domains, because Mooring allows one client and two
+  active domains.
+
+When you check out with the second code, collection resumes for every domain
+and the plan's own limits apply. Redeem the code soon after the free month ends
+to keep the gap short.
+
+**When does the second code work?**
+Before the free month ends, tell Toshif which plan you want and how you want to
+be billed: Fairway, Harbor or Admiralty, monthly or annually. He sends a
+private code for exactly that plan and billing period. It works once, and only
+after the free month has ended and the workspace has moved to Mooring. Billing
+does not let a workspace start a second subscription while the first is still
+active.
+
+Redeem it in the same workspace: on Billing choose the plan and billing period
+the code was made for, in US dollars, and enter the code at checkout. A code
+made for one plan or billing period is refused on any other. The checkout shows
+the discounted price before you pay, before any tax:
+
+| Plan | Monthly | Annual |
+|---|---|---|
+| Fairway | $27.30 instead of $39 | $273 instead of $390 |
+| Harbor | $104.30 instead of $149 | $1,043 instead of $1,490 |
+| Admiralty | $279.30 instead of $399 | $2,793 instead of $3,990 |
+
+**Which plans and payment options are eligible?**
+Fairway, Harbor and Admiralty, billed monthly or annually, in US dollars through
+Dodo Payments' checkout. Fleet is not part of the offer. Plans in Indian rupees
+are paid through Razorpay, and the codes do not apply to them.
+
+**What happens when the 30% discount ends?**
+On a monthly plan the discount covers 12 monthly charges, starting with the one
+at checkout, so the 13th charge is at the normal price. On an annual plan it
+covers the first annual charge, and the plan renews a year later at the normal
+price. After that, the plan keeps renewing at its normal price until you change
+or cancel it. Dodo Payments charges each renewal; we do not charge you
+separately.
+
+Billing in your workspace shows the plan's list price throughout, for example
+$149 for Harbor Monthly. Dodo Payments shows the discounted amount at checkout,
+and that is the amount it charges while the discount lasts.
 
 ## Monitoring and alerts
 
