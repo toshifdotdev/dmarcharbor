@@ -2975,6 +2975,44 @@ export const openApiDocument = {
         responses: { 200: { description: 'Scan result.' }, ...standardErrors },
       },
     },
+    '/funnel': {
+      post: {
+        tags: ['System'],
+        summary: 'Count one step of an outreach campaign funnel',
+        description:
+          'Unauthenticated and rate limited, for the web app. Adds one to a daily aggregate count for an allowlisted campaign and step; nothing else is stored (no cookie, address, IP, form content or URL). Account creation is counted by the server and is refused here.',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['campaign', 'step'],
+                properties: {
+                  campaign: { type: 'string', enum: ['founding_msp'] },
+                  step: { type: 'string', enum: ['landing_viewed', 'start_clicked', 'signup_viewed', 'signup_attempted'] },
+                  method: {
+                    type: 'string',
+                    enum: ['email', 'google', 'microsoft'],
+                    description: 'Required for signup_attempted, and only there.',
+                  },
+                  detail: {
+                    type: 'string',
+                    enum: ['valid', 'invalid'],
+                    description: "For an email attempt only: the browser's own check of the form when Create account was pressed.",
+                  },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          204: { description: 'Counted.' },
+          400: { description: 'Not a step this service counts.' },
+          429: { description: 'Too many requests from this network.' },
+        },
+      },
+    },
     '/workspaces/{organizationId}/clients': {
       get: {
         tags: ['Clients and domains'],

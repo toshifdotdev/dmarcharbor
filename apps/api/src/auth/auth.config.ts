@@ -1,7 +1,8 @@
 import { betterAuth } from 'better-auth';
 import { prismaAdapter } from '@better-auth/prisma-adapter';
 import { organization, twoFactor } from 'better-auth/plugins';
-import { createAuthMiddleware, APIError, getSessionFromCtx } from 'better-auth/api';
+import { createAuthMiddleware, APIError, getOAuthState, getSessionFromCtx } from 'better-auth/api';
+import { countAccountCreated } from '../services/campaign-funnel.service.js';
 import { env } from '../config/env.js';
 import { prisma } from '../database/prisma.js';
 import { recordAuditEvent } from '../services/audit.service.js';
@@ -617,6 +618,17 @@ export const auth = betterAuth({
             return false;
           }
           return undefined;
+        },
+        /**
+         * An outreach campaign's account count (campaign-funnel.service.ts):
+         * once per inserted user, read from the sign-up's return URL. It never
+         * throws, so it cannot fail a sign-up.
+         */
+        after: async (_user, context) => {
+          await countAccountCreated(
+            context as Parameters<typeof countAccountCreated>[0],
+            async () => (await getOAuthState().catch(() => null))?.callbackURL ?? null,
+          );
         },
       },
     },

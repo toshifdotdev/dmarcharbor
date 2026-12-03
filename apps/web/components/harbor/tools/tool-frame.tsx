@@ -20,6 +20,7 @@ import { toolJsonLd, toolsIndexJsonLd } from "@/lib/structured-data";
 import { FREE_TOOLS, TOOLS_INDEX, plainAnswer, toolBySlug, type FreeTool, type ToolQuestion } from "@/lib/tools";
 import { StructuredData } from "@/components/structured-data-view";
 import { PublicFooter, PublicHeader, brandName } from "@/components/harbor/public-frame";
+import { StartFreeLink } from "@/components/harbor/start-free-link";
 
 export async function ToolFrame({
   slug,
@@ -104,12 +105,9 @@ export async function ToolFrame({
               when it is safe to move to p=reject.
             </p>
             <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-3">
-              <Link
-                href="/sign-up"
-                className="inline-flex h-[54px] items-center rounded-full bg-cta px-7 text-[16.5px] font-semibold text-cta-ink transition-colors duration-100 hover:bg-cta-hover"
-              >
+              <StartFreeLink className="inline-flex h-[54px] items-center rounded-full bg-cta px-7 text-[16.5px] font-semibold text-cta-ink transition-colors duration-100 hover:bg-cta-hover">
                 Start free
-              </Link>
+              </StartFreeLink>
               <Link href="/pricing" className="link text-[16px] font-semibold">
                 See the plans
               </Link>

@@ -26,6 +26,7 @@ import { FREE_TOOLS } from "@/lib/tools";
 import { PierMark, Wordmark } from "@/components/mark";
 import { PublicMobileMenu, ToolsMenu, type NavTool } from "./public-nav";
 import { HostUnverifiedBanner } from "./shell-banners";
+import { StartFreeLink } from "./start-free-link";
 
 export function brandName(brand: HostBrand): string {
   return brand.state === "verified" ? brand.workspaceName : "DMARC Harbor";
@@ -115,13 +116,12 @@ export function PublicHeader({ brand, current, mark }: { brand: HostBrand; curre
               Sign in
             </Link>
             {agency ? null : (
-              <Link
-                href="/sign-up"
+              <StartFreeLink
                 data-testid="home-start"
                 className="inline-flex h-10 items-center whitespace-nowrap rounded-full bg-cta px-3.5 text-[15.5px] font-semibold text-cta-ink transition-colors duration-100 hover:bg-cta-hover sm:px-[18px]"
               >
                 Start free
-              </Link>
+              </StartFreeLink>
             )}
             {agency ? null : (
               <PublicMobileMenu
@@ -191,11 +191,17 @@ export function PublicFooter({ brand }: { brand: HostBrand }) {
               ["/verify", "Verify a pack"],
               ["/sign-in", "Sign in"],
               ["/sign-up", "Start free"],
-            ].map(([href, label]) => (
-              <Link key={href} href={href} className="text-[14.5px] text-fg-2 transition-colors duration-100 hover:text-fg">
-                {label}
-              </Link>
-            ))}
+            ].map(([href, label]) =>
+              href === "/sign-up" ? (
+                <StartFreeLink key={href} className="text-[14.5px] text-fg-2 transition-colors duration-100 hover:text-fg">
+                  {label}
+                </StartFreeLink>
+              ) : (
+                <Link key={href} href={href} className="text-[14.5px] text-fg-2 transition-colors duration-100 hover:text-fg">
+                  {label}
+                </Link>
+              ),
+            )}
           </div>
         </nav>
         <nav aria-label="Legal">
