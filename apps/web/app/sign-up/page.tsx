@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getSessionUserId } from "@/lib/api";
+import { parseCampaign } from "@/lib/campaign";
 import { readHostBrand } from "@/lib/host-brand";
 import { safeNext } from "@/lib/session";
 import { AuthFrame } from "@/components/harbor/auth-frame";
@@ -17,8 +18,12 @@ import { AuthPanel } from "@/components/harbor/auth-panel";
  * route, a narrow form that says to use the invited address, and the
  * verification link lands on the portal.
  */
-export default async function SignUpPage({ searchParams }: { searchParams: Promise<{ next?: string }> }) {
-  const { next: rawNext } = await searchParams;
+export default async function SignUpPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ next?: string; campaign?: string | string[] }>;
+}) {
+  const { next: rawNext, campaign: rawCampaign } = await searchParams;
   const next = safeNext(rawNext);
   const brand = await readHostBrand();
   const portal = brand.state === "verified" ? { agency: brand.workspaceName } : null;
@@ -27,6 +32,9 @@ export default async function SignUpPage({ searchParams }: { searchParams: Promi
   // agency's domain, so no workspace setup route and the portal afterwards.
   const forPortal = portal !== null || (next !== null && next.startsWith("/portal"));
   if (await getSessionUserId()) redirect(next ?? (portal ? "/portal" : "/"));
+  // An outreach campaign carried from Start free (lib/campaign.ts). Not on a
+  // client portal sign-up, which no campaign leads to.
+  const campaign = forPortal ? null : parseCampaign(rawCampaign);
 
   return (
     <AuthFrame
@@ -40,7 +48,7 @@ export default async function SignUpPage({ searchParams }: { searchParams: Promi
         </>
       }
     >
-      <AuthPanel initialMode="sign-up" next={next} route={!forPortal} portal={portal} />
+      <AuthPanel initialMode="sign-up" next={next} route={!forPortal} portal={portal} campaign={campaign} />
     </AuthFrame>
   );
 }

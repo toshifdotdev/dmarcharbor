@@ -4,6 +4,8 @@ import { MSP_NEEDS, MSP_PAGE, MSP_QUESTIONS } from "@/lib/msp-page";
 import { publicMetadata } from "@/lib/seo";
 import { canonicalOrigin } from "@/lib/site-origin";
 import { breadcrumbJsonLd, faqPageJsonLd, graph, nodeId } from "@/lib/structured-data";
+import { CampaignLanding } from "@/components/harbor/campaign-landing";
+import { StartFreeLink } from "@/components/harbor/start-free-link";
 import { ToolFrame } from "@/components/harbor/tools/tool-frame";
 import { FigureHead } from "@/components/harbor/tools/lookup-line";
 
@@ -50,11 +52,10 @@ export default async function MspPage() {
       headline="DMARC monitoring for MSPs and IT agencies."
       lead={
         <p>
+          <CampaignLanding />
           Built for the people who look after email for many client companies: every client&rsquo;s domains in one
           place, reports in your brand, and a safe route to p=reject.{" "}
-          <Link href="/sign-up" className="link">
-            Start free
-          </Link>{" "}
+          <StartFreeLink className="link">Start free</StartFreeLink>{" "}
           with one client and two domains, no card.
         </p>
       }

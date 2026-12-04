@@ -56,13 +56,28 @@ If you have never signed in, we have no cookie for you.
 
 ## Analytics
 
-We may in future tell people how they use the site. If we do, we will:
+We count how many people who arrive from one of our own outreach emails go on
+to create an account. The email carries a campaign tag in its link, the same
+for everyone it is sent to. When you open the site from such a link, we count
+these events, as daily totals for that campaign only:
 
-- use a cookieless, aggregate measurement method,
-- update this policy first,
-- say so on this page rather than only in a changelog.
+- opening the page the link leads to,
+- clicks on Start free,
+- visits to the sign-up page,
+- presses of Create account or of a Google or Microsoft button, and whether the
+  form was complete when Create account was pressed,
+- accounts created.
 
-We will not introduce profiling or cross-site tracking without telling you here.
+These are counts of events, not of people: opening the page again, or trying
+again, counts again.
+
+This sets no cookie and stores nothing in your browser. The counts hold no
+email address, name, form content, IP address, account id or page address, so
+they cannot be tied to you. If you did not arrive from a tagged link, nothing
+is counted.
+
+We will not introduce any other measurement, profiling or cross-site tracking
+without telling you here first.
 
 ## Children
 

@@ -52,6 +52,7 @@ import {
   verifyBackupCode,
   verifyTotp,
 } from "@/lib/auth-client";
+import { reportFunnelStep, withCampaign, type CampaignId } from "@/lib/campaign";
 import { MIN_PASSWORD, passwordLengthHint } from "@/lib/password-rules";
 import type { AuthProviders } from "@/lib/types";
 import { Button } from "@/components/ui/button";
@@ -69,6 +70,7 @@ export function AuthPanel({
   initialError,
   route = false,
   portal,
+  campaign: campaignProp = null,
 }: {
   initialMode: "sign-in" | "sign-up";
   /** A same-site path to return to after signing in (already validated). */
@@ -81,6 +83,12 @@ export function AuthPanel({
   route?: boolean;
   /** On an agency's verified domain: the agency whose client is signing in. */
   portal?: { agency: string } | null;
+  /**
+   * Sign-up only: an outreach campaign carried from Start free (lib/campaign.ts).
+   * The panel reports the page view and each attempt, and adds the campaign to
+   * the sign-up's return URL, where the API counts the account it creates.
+   */
+  campaign?: CampaignId | null;
 }) {
   const router = useRouter();
   const [mode, setMode] = useState<Mode>(resetToken ? "reset" : initialMode);
@@ -101,7 +109,19 @@ export function AuthPanel({
 
   const destination = next ?? (portal ? "/portal" : "/");
   /** Where an emailed verification link lands: the portal for a client, the next setup stop otherwise. */
-  const verifyReturn = portal ? "/portal" : next?.startsWith("/portal") ? next : undefined;
+  const portalReturn = portal ? "/portal" : next?.startsWith("/portal") ? next : undefined;
+  // A campaign only for an MSP starting a workspace, never on a portal sign-up.
+  const campaign = initialMode === "sign-up" && !portalReturn ? campaignProp : null;
+  const verifyReturn = portalReturn ?? (campaign ? withCampaign("/welcome", campaign) : undefined);
+
+  // The page view, once per mount (the ref holds across React's development
+  // double run of effects).
+  const viewCounted = useRef(false);
+  useEffect(() => {
+    if (!campaign || viewCounted.current) return;
+    viewCounted.current = true;
+    reportFunnelStep(campaign, "signup_viewed");
+  }, [campaign]);
 
   function go(m: Mode) {
     setMode(m);
@@ -240,7 +260,10 @@ export function AuthPanel({
       ) : null}
 
       {!portal && (mode === "sign-in" || mode === "sign-up") ? (
-        <Providers destination={mode === "sign-up" ? "/welcome" : destination} />
+        <Providers
+          destination={mode === "sign-up" ? withCampaign("/welcome", campaign) : destination}
+          campaign={mode === "sign-up" ? campaign : null}
+        />
       ) : null}
 
       <form onSubmit={submit} className="flex flex-col gap-4" noValidate={false}>
@@ -329,6 +352,13 @@ export function AuthPanel({
           busy={busy}
           busyLabel={mode === "sign-in" ? "Signing in" : mode === "two-factor" ? "Checking" : "Working"}
           data-testid={mode === "two-factor" ? "mfa-submit" : "auth-submit"}
+          onClick={(event) => {
+            // Counted on the press, before the browser's own check of the
+            // form, so an attempt that check stops still shows, marked invalid.
+            if (mode !== "sign-up" || !campaign) return;
+            const valid = event.currentTarget.form?.checkValidity() ?? false;
+            reportFunnelStep(campaign, "signup_attempted", { method: "email", detail: valid ? "valid" : "invalid" });
+          }}
           className="mt-2 w-full"
           disabled={(mode !== "sign-in" && mode !== "forgot" && password.length > 0 && password.length < MIN_PASSWORD) || (mode === "two-factor" && code.trim().length === 0)}
         >
@@ -680,7 +710,7 @@ function ProviderLogo({ provider }: { provider: "google" | "microsoft" }) {
  * provider is true only when both its id and secret are configured). A failed
  * discovery renders nothing: a broken lookup must never look like a broken form.
  */
-function Providers({ destination }: { destination: string }) {
+function Providers({ destination, campaign = null }: { destination: string; campaign?: CampaignId | null }) {
   const [live, setLive] = useState<Array<"google" | "microsoft">>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
@@ -705,6 +735,9 @@ function Providers({ destination }: { destination: string }) {
   if (live.length === 0) return null;
 
   async function start(p: "google" | "microsoft") {
+    // A social attempt, counted before the provider is asked. Whether it is a
+    // new account is only known on the server, which counts that itself.
+    if (campaign) reportFunnelStep(campaign, "signup_attempted", { method: p });
     setBusy(p);
     setFailed(false);
     try {

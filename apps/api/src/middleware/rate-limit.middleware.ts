@@ -117,6 +117,21 @@ export function createScanRateLimiter(
   });
 }
 
+/**
+ * The campaign funnel counter (funnel.routes.ts). A visitor sends at most a
+ * handful of steps, so this only stops one network inflating the counts.
+ */
+export function createFunnelRateLimiter(limit = 30): RateLimitRequestHandler {
+  return rateLimit({
+    ...SHARED_LIMITER_OPTIONS,
+    windowMs: 60_000,
+    limit,
+    store: rateLimitStoreFor('funnel'),
+    keyGenerator: clientKey,
+    message: { error: { code: 'RATE_LIMITED', message: 'Too many requests from this network. Wait a minute and try again.' } },
+  });
+}
+
 /** Report ingest, which also answered its 429 in plain text until it had a message. */
 export function createReportIngestRateLimiter(
   limit = env.REPORT_INGEST_RATE_LIMIT_PER_MINUTE,

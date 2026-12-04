@@ -7,6 +7,7 @@ import { env } from './config/env.js';
 import { alertRouter } from './routes/alert.routes.js';
 import { onboardingRouter, publicReportRouter } from './routes/onboarding.routes.js';
 import { scanRouter } from './routes/scan.routes.js';
+import { funnelRouter } from './routes/funnel.routes.js';
 import { clientRouter } from './routes/client.routes.js';
 import { switchRouter } from './routes/switch.routes.js';
 import { entitlementRouter } from './routes/entitlement.routes.js';
@@ -331,6 +332,8 @@ app.use(wellKnownRouter);
   app.use('/api/v1', apiV1Router);
   app.use('/api', domainScanRouter);
   app.use('/api', scanRouter);
+  // Public, after the JSON parser: the outreach campaign's sign-up funnel counts.
+  app.use('/api', funnelRouter);
 
   app.use('/api', (_request, response) => {
     sendError(response, 404, 'The requested endpoint does not exist.');

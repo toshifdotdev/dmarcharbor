@@ -2463,6 +2463,28 @@ model BillingEvent {
   @@map("billing_event")
 }
 
+/// Aggregate counts for an outreach campaign's sign-up funnel
+/// (services/campaign-funnel.service.ts). One row per day, campaign, step,
+/// method and detail, holding only a count: no person, address, IP, user id,
+/// form content or URL is stored, so a row cannot be tied back to anyone.
+/// Every value is from an allowlist in code.
+model CampaignFunnelCount {
+  day      DateTime @db.Date
+  /// An allowlisted campaign id, e.g. `founding_msp`.
+  campaign String
+  /// `start_clicked`, `signup_viewed`, `signup_attempted` or `account_created`.
+  step     String
+  /// `email`, `google`, `microsoft`, or `none` where the step has no method.
+  method   String   @default("none")
+  /// For an email attempt, `valid` or `invalid` (the browser's own check of the
+  /// form when the button was pressed); `none` otherwise.
+  detail   String   @default("none")
+  count    Int      @default(0)
+
+  @@id([day, campaign, step, method, detail])
+  @@map("campaign_funnel_counts")
+}
+
 model RateLimitBucket {
   /// The key `express-rate-limit` generated for this client, e.g. an IP address or
   /// an API key fingerprint.
