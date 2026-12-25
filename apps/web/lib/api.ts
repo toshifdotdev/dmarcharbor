@@ -15,7 +15,7 @@
 import { cache } from "react";
 import { redirect } from "next/navigation";
 import { API_BASE, apiFetch as apiRequest } from "./api-fetch";
-import { sessionCookieHeader } from "./session-cookie";
+import { hasSessionCookie, sessionCookieHeader } from "./session-cookie";
 import { signsAsDomain } from "./sender-domain";
 import { cookies } from "next/headers";
 import type {
@@ -146,6 +146,12 @@ export const getSessionUser = cache(async (): Promise<{
   emailVerified: boolean;
 } | null> => {
   try {
+    // No session cookie: nobody is signed in, which is what the API would say.
+    // Asking anyway cost a database round trip (the rate-limit counters are in
+    // Postgres) for every cookieless visitor, and bots probing made-up URLs
+    // render the 404 page, which asks here, all day. Those calls kept the
+    // serverless database from ever scaling to zero.
+    if (!hasSessionCookie(await cookies())) return null;
     const session = await apiFetch<{
       user?: { id?: string; name?: string | null; email?: string; emailVerified?: boolean };
     } | null>("/api/auth/get-session");

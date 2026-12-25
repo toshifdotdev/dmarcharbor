@@ -174,7 +174,7 @@ const envSchema = z.object({
   FORENSIC_PII_ENCRYPTION_KEY: z.string().min(32).default(developmentPiiKey),
   FORENSIC_RETENTION_DAYS: z.coerce.number().int().min(1).max(365).default(30),
   FORENSIC_PII_RETENTION_DAYS: z.coerce.number().int().min(1).max(30).default(7),
-  ALERT_EVALUATION_INTERVAL_MINUTES: z.coerce.number().int().min(1).max(1440).default(120),
+  ALERT_EVALUATION_INTERVAL_MINUTES: z.coerce.number().int().min(1).max(1440).default(240),
   DOMAIN_REVERIFY_INTERVAL_MINUTES: z.coerce.number().int().min(1).max(1440).default(60),
   // Dunning withdraws a plan after a failed payment, so it runs daily rather
   // than on every alert tick.
@@ -183,14 +183,16 @@ const envSchema = z.object({
   BILLING_RECONCILE_INTERVAL_MINUTES: z.coerce.number().int().min(15).max(10080).default(360),
   // Senders deliver by the day, so a short interval buys nothing and costs a
   // login to a third party mail host every few minutes.
-  REPORT_INBOX_POLL_INTERVAL_MINUTES: z.coerce.number().int().min(5).max(1440).default(120),
-  // Background retry/sweep intervals default to 2 hours (7200s / 120m) to match
-  // the IMAP poller so serverless Postgres (Neon) can scale to zero when idle.
+  REPORT_INBOX_POLL_INTERVAL_MINUTES: z.coerce.number().int().min(5).max(1440).default(240),
+  // Background retry/sweep intervals default to 4 hours (14400s / 240m), the
+  // same as the IMAP poller, so serverless Postgres (Neon) can scale to zero
+  // when idle. Lower them through the environment once customers depend on
+  // alerts, webhooks and PSA tickets arriving quickly.
   // Transactional emails drain immediately on enqueue outside tests.
-  EMAIL_QUEUE_INTERVAL_SECONDS: z.coerce.number().int().min(10).max(86400).default(7200),
-  WEBHOOK_DELIVERY_INTERVAL_SECONDS: z.coerce.number().int().min(10).max(86400).default(7200),
-  AGENCY_DOMAIN_CHECK_INTERVAL_MINUTES: z.coerce.number().int().min(1).max(1440).default(120),
-  RETENTION_SWEEP_INTERVAL_SECONDS: z.coerce.number().int().min(60).max(86400).default(7200),
+  EMAIL_QUEUE_INTERVAL_SECONDS: z.coerce.number().int().min(10).max(86400).default(14400),
+  WEBHOOK_DELIVERY_INTERVAL_SECONDS: z.coerce.number().int().min(10).max(86400).default(14400),
+  AGENCY_DOMAIN_CHECK_INTERVAL_MINUTES: z.coerce.number().int().min(1).max(1440).default(240),
+  RETENTION_SWEEP_INTERVAL_SECONDS: z.coerce.number().int().min(60).max(86400).default(14400),
   ALERT_ROLLUP_HOURS: z.coerce.number().int().min(1).max(168).default(24),
   ALERT_STALE_DAYS: z.coerce.number().int().min(1).max(365).default(7),
   REPORT_RETENTION_DAYS: z.coerce.number().int().min(7).max(3650).default(400),
@@ -271,7 +273,7 @@ const envSchema = z.object({
    * roughly ten thousand requests an hour, and the worker is serial per
    * connection.
    */
-  PSA_DELIVERY_INTERVAL_SECONDS: z.coerce.number().int().min(15).max(86400).default(7200),
+  PSA_DELIVERY_INTERVAL_SECONDS: z.coerce.number().int().min(15).max(86400).default(14400),
   /** Turns the PSA outbox drain off without disabling every other scheduler. */
   PSA_SCHEDULER_DISABLED: z
     .enum(['true', 'false'])
@@ -295,7 +297,7 @@ const envSchema = z.object({
     .default('true')
     .transform((value) => value === 'true'),
   DNS_MONITOR_INTERVAL_MINUTES: z.coerce.number().int().min(60).max(10080).default(1440),
-  DNS_MONITOR_TICK_MINUTES: z.coerce.number().int().min(1).max(1440).default(120),
+  DNS_MONITOR_TICK_MINUTES: z.coerce.number().int().min(1).max(1440).default(240),
   DNS_MONITOR_BATCH_SIZE: z.coerce.number().int().min(1).max(200).default(30),
   DNS_MONITOR_CONCURRENCY: z.coerce.number().int().min(1).max(10).default(3),
   /**
