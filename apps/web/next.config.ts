@@ -59,14 +59,14 @@ const devAllowedOrigins = [
  *
  * Setting the option REPLACES Next's default list, so the default is repeated
  * here word for word (HTML_LIMITED_BOT_UA_RE in
- * node_modules/next/dist/shared/lib/router/utils/html-bots.js, Next 16.4.3;
+ * node_modules/next/dist/shared/lib/router/utils/html-bots.js, Next 16.5.3;
  * tests/next-config.test.ts fails if a Next upgrade changes it), followed by
  * the AI fetchers that read raw HTML and do not run JavaScript. Google-Extended
  * and Applebot-Extended are robots.txt tokens, not fetchers, so they are not
  * here; Applebot is already matched by the default's `applebot`.
  */
 const NEXT_DEFAULT_HTML_LIMITED_BOTS =
-  "[\\w-]+-Google|Google-[\\w-]+|Chrome-Lighthouse|Slurp|DuckDuckBot|baiduspider|yandex|sogou|bitlybot|tumblr|vkShare|quora link preview|redditbot|ia_archiver|Bingbot|BingPreview|applebot|facebookexternalhit|facebookcatalog|Twitterbot|LinkedInBot|Slackbot|Discordbot|WhatsApp|SkypeUriPreview|Yeti|googleweblight";
+  "[\\w-]-Google|Google-[\\w-]|Chrome-Lighthouse|Slurp|DuckDuckBot|baiduspider|yandex|sogou|bitlybot|tumblr|vkShare|quora link preview|redditbot|ia_archiver|Bingbot|BingPreview|applebot|facebookexternalhit|facebookcatalog|Twitterbot|LinkedInBot|Slackbot|Discordbot|WhatsApp|SkypeUriPreview|Yeti|googleweblight";
 const AI_HTML_FETCHERS = [
   "GPTBot",
   "OAI-SearchBot",
